@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150" role="img" aria-label="kerf">
+  <text x="240" y="92" text-anchor="middle" font-family="SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="92" font-weight="700" letter-spacing="4" fill="#e6edf3">kerf</text>
+  <!-- 板と、のこぎりで削り取られた幅（kerf） -->
+  <rect x="60" y="116" width="226" height="14" rx="3" fill="#3b414c"/>
+  <rect x="300" y="116" width="120" height="14" rx="3" fill="#3b414c"/>
+  <rect x="289" y="104" width="8" height="38" rx="2" fill="#a78bfa"/>
+</svg>

@@ -1,0 +1,195 @@
+# Reference
+
+[Back to README](../README.md) | [日本語](./reference.ja.md)
+
+- [Keys](#keys)
+- [What kerf reads](#what-kerf-reads)
+- [How suggestions are chosen](#how-suggestions-are-chosen)
+- [Subagent verdicts](#subagent-verdicts)
+- [What auto-fix can do](#what-auto-fix-can-do)
+- [Fix with AI](#fix-with-ai)
+- [Configuration](#configuration)
+- [Environment variables](#environment-variables)
+- [Safety and privacy](#safety-and-privacy)
+
+## Keys
+
+| Key | |
+|---|---|
+| `↑` `↓` / `j` `k` | move |
+| `←` `→` / `1`–`7` | switch tab |
+| `enter` | open; on a suggestion, jump to it |
+| `e` | edit in your editor, then review the diff |
+| `d` | move to trash |
+| `x` | hide a skill from the model, or show it again (`disable-model-invocation: true`); on a suggestion, ignore it |
+| `p` | disable the plugin a skill comes from |
+| `a` / `c` | add a suggestion to CLAUDE.md / turn it into a slash command; you edit the draft first |
+| `i` | draft a fix with AI |
+| `F` | open auto-fix |
+| `f` / `/` | filter / search skills |
+| `space` | select a duplicate line; in auto-fix, toggle a fix |
+| `a` | Agents tab: this repository or all repositories |
+| `u` | undo a change |
+| `y` / `n` | write / cancel on the review screen |
+| `r` / `t` / `?` / `q` | rescan / exact count / help / quit |
+
+The editor is `KERF_EDITOR`, then `editor` in `.kerfconfig`, then `$VISUAL`, then `$EDITOR`, then `vi`. For VS Code, use `code --wait` so kerf knows when you're done.
+
+## What kerf reads
+
+| Source | Location | Loaded |
+|---|---|---|
+| Managed policy | `/Library/Application Support/ClaudeCode/CLAUDE.md` (macOS), `/etc/claude-code/CLAUDE.md` (Linux) | at startup (read-only) |
+| User memory | `~/.claude/CLAUDE.md`, `~/.claude/rules/**/*.md` | at startup |
+| Project memory | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` in the repository and every parent directory | at startup |
+| Imports | `@path/to/file` in memory files (up to 5 levels deep) | with the file that imports them |
+| Rules | `.claude/rules/**/*.md` | at startup, or when a matching file is touched if `paths:` is set |
+| Nested memory | `CLAUDE.md` in subdirectories | when Claude reads that directory |
+| Auto memory | `~/.claude/projects/<project>/memory/MEMORY.md` (first 200 lines) | at startup |
+| Skills | `~/.claude/skills`, `.claude/skills`, enabled plugins, skills synced from claude.ai | name and description at startup |
+| Commands, agents | `~/.claude/{commands,agents}`, `.claude/{commands,agents}`, enabled plugins | name and description at startup |
+
+Use counts, daily usage, repeated instructions, corrections, the directories you work in and subagent runs all come from the transcripts in `~/.claude/projects/**/*.jsonl`. Claude Code deletes sessions older than 30 days by default, so "unused" means unused in whatever history is still there.
+
+Token counts are estimated locally from character classes: about 3.6 characters per token for ASCII, about 1.1 tokens per CJK character. For exact numbers, set `ANTHROPIC_API_KEY`, run `npm i -g @anthropic-ai/sdk`, then press `t` in the TUI or run `kerf scan --exact`. kerf uses the count_tokens API and caches the results in `~/.kerf/cache`.
+
+## How suggestions are chosen
+
+| Suggestion | When | Level |
+|---|---|---|
+| CLAUDE.md is large | A memory file, import or rule loaded at startup is at least `large_memory` (default 1,500) tokens and writable | tune |
+| Cut off | MEMORY.md is longer than 200 lines | check |
+| Duplicate lines | The same line, or lines at least 82% alike, appear in more than one file. Short lines, headings and table rules are ignored | cut |
+| Unused skill | Never used in the history kerf can see, or last used more than `days` (default 30) days ago | cut |
+| Unused plugin | Cut if none of its skills are used, tune if only some are | cut / tune |
+| Unused claude.ai skills | Unused, but kerf can't change them | check |
+| Loaded twice | A skill with the same name loads from two or more places | cut |
+| Missing paths or scripts | A path, or a `make` / `npm run` script, in a memory file doesn't exist in the repository | fix |
+| Repeated instruction | Said in at least `habit_sessions` (default 3) sessions. If you say it in other repositories too, it's suggested for `~/.claude/CLAUDE.md` | tune |
+| Repeated request | The same task asked for in at least `habit_sessions` sessions; a candidate for a slash command | tune |
+| Skill asked for but not used | You keep asking for a task that has a matching skill, but the skill is rarely called | fix |
+| Context filled up | The conversation was auto-compacted 3 or more times in the period | check |
+| Subagents | Agents whose verdict is remove, fix or tune (below) | per verdict |
+
+Suggestions are sorted by how many tokens they save; ones without a number come last. "Could cut" on the overview is the total of the suggestions at the cut level.
+
+## Subagent verdicts
+
+kerf reads each subagent's own transcript (`~/.claude/projects/<project>/<session>/subagents/agent-*.jsonl`) and the result returned to the parent session.
+
+| Metric | Meaning |
+|---|---|
+| Runs, completed | How often the agent ran, and the share that finished normally |
+| Time p50 / p90 | Wall-clock time per run (median and 90th percentile) |
+| Tokens / run | Sum over every API call in a run, cache reads included |
+| Peak context | The largest input sent in a single call |
+| Start cost | Input of the first call: system prompt, definition and task, paid on every run |
+| Report | Length of the report returned to the main session; long reports crowd its context |
+| Tool errors | Share of tool results that were errors |
+| Rework | Share of runs where your next message was a correction ("no, that's wrong", "redo it") or the same agent was launched again before you said anything. It's a guess based on wording, so the detail pane shows what you actually said |
+
+Agents with fewer than 3 runs aren't judged.
+
+| Verdict | When | Config keys |
+|---|---|---|
+| remove | Defined but unused, or a median of 2 or fewer tool calls per run | `trivial_tool_calls` |
+| fix | Rework of 25% or more, under 80% completed, or 10% or more tool errors | `rework`, `success`, `tool_errors` |
+| tune | Reports average 8,000+ characters, or peak context averages 150k+ tokens | `report_chars`, `peak_context` |
+
+`fork` inherits the parent's context, so it isn't judged on context size.
+
+## What auto-fix can do
+
+| Fix | What it does | Selected by default |
+|---|---|---|
+| remove dupes | Keep the first line of each group, remove later copies in writable files | yes |
+| disable plugin | Disable a plugin none of whose skills are used | yes |
+| hide skill | Set `disable-model-invocation: true` on an unused skill. Nothing is deleted and `/name` still works | yes |
+| hide copies | Hide the writable copy of a skill that loads twice | yes |
+| trash agent | Move an unused agent definition to the trash | no |
+| add to CLAUDE.md | Add a repeated instruction | no |
+| AI | The Fix with AI targets below. Takes time and plan usage | no |
+
+A skill you keep asking for but that never gets called isn't hidden, even if unused: its description needs fixing instead.
+
+## Fix with AI
+
+Press `i` on a suggestion, or select an AI entry in auto-fix, and kerf has `claude -p` draft the change. It works on:
+
+- trimming a large CLAUDE.md or other memory file
+- fixing missing paths and scripts
+- rewriting an agent definition marked fix or tune
+- rewording the description of a skill you ask for but that never gets called
+
+Claude gets the target file plus evidence kerf collected from your last 30 days of sessions. Raw conversations are never sent.
+
+- the directories Claude reads and edits most, with counts
+- instructions and requests you repeat (and a note not to add ones you also say in other repositories)
+- excerpts of messages where you corrected Claude (with a note to ignore one-off feedback and keep only lasting preferences)
+- how often the context filled up
+- for agents: the tasks it was given, its diagnosis, and what you said right after its results
+
+`claude -p` runs in an empty directory, with no tools, and without saving the session, so it never shows up in the transcripts kerf reads.
+
+Claude can only write the target file and new files under `.claude/rules/`, `.claude/skills/`, `.claude/commands/` and `docs/`. Drafts that try to overwrite other files or empty a file are rejected.
+
+## Configuration
+
+Settings live in `.kerfconfig`. `~/.kerfconfig` applies everywhere; a `.kerfconfig` at the root of a repository applies to that repository and wins over the global one. `kerf config init` writes a commented template (`--project` for the repository one), and `kerf config` shows the values in effect.
+
+```ini
+editor = nvim
+lang = en
+days = 30
+
+[ai]
+model = claude-sonnet-5-5
+
+[thresholds]
+large_memory = 1500
+habit_sessions = 3
+trivial_tool_calls = 2
+rework = 0.25
+success = 0.8
+tool_errors = 0.1
+report_chars = 8000
+peak_context = 150000
+```
+
+| Key | Default | |
+|---|---|---|
+| `editor` | — | editor opened by `e` |
+| `lang` | — | UI language (`en` / `ja`). Defaults to the macOS display language, then `LANG` |
+| `days` | 30 | a skill unused for this many days counts as unused |
+| `ai.model` | — | model passed to `claude -p` for Fix with AI. Defaults to your Claude Code setting |
+| `thresholds.large_memory` | 1500 | memory files with at least this many tokens count as large |
+| `thresholds.habit_sessions` | 3 | sessions an instruction must repeat in to count |
+| `thresholds.trivial_tool_calls` | 2 | agents: median tool calls at or below this mean remove |
+| `thresholds.rework` | 0.25 | agents: rework at or above this means fix |
+| `thresholds.success` | 0.8 | agents: completion below this means fix |
+| `thresholds.tool_errors` | 0.1 | agents: tool errors at or above this mean fix |
+| `thresholds.report_chars` | 8000 | agents: average report length at or above this means tune |
+| `thresholds.peak_context` | 150000 | agents: average peak context at or above this means tune |
+
+Command-line flags win, then environment variables, then the repository's `.kerfconfig`, then `~/.kerfconfig`, then the defaults.
+
+## Environment variables
+
+| Variable | |
+|---|---|
+| `CLAUDE_CONFIG_DIR` | Claude Code config directory (default `~/.claude`) |
+| `KERF_HOME` | where kerf keeps its cache, backups and history (default `~/.kerf`) |
+| `KERF_LANG` | UI language |
+| `KERF_EDITOR` | editor for kerf |
+| `ANTHROPIC_API_KEY` | used for exact counts (count_tokens API) |
+| `NO_COLOR` | turn off colors |
+
+## Safety and privacy
+
+- kerf writes only after you review the diff and press `y`, and stops if the file changed in the meantime.
+- Old versions go to `~/.kerf/backups/` and trashed files to `~/.kerf/trash/`. Restore either from the History tab; an auto-fix batch is undone as one change.
+- Plugin skills and skills synced from claude.ai are read-only, since an update or sync would put them back. Disable the plugin instead.
+- Ignored suggestions are stored in `~/.kerf/ignore.json`, and the change history in `~/.kerf/history.jsonl`.
+- kerf sends data out only when you use one of these. Everything else runs locally.
+  - Exact counting: the text being counted goes to the Anthropic API.
+  - Fix with AI: the target file and the evidence, including excerpts of your messages, go to Anthropic through `claude -p`. This is the same as any other Claude Code use.

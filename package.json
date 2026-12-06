@@ -22,7 +22,6 @@
     "src",
     "locales",
     "README.md",
-    "README.ja.md",
     "LICENSE"
   ],
   "scripts": {

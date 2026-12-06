@@ -11,7 +11,7 @@ const MAX_LEN = 40;
 const NOISE = /^(\[image#\d+\]|yes|no|ok|okay|はい|いいえ|いいね|いいよ|続けて|続き|どうですか|どう|おねがい|お願い(します)?|ありがとう|thanks?|thank you|lgtm|了解|おk)$/;
 // 進め方の指示らしい言い回し
 const RULE =
-  /ヒアリング|しないで|ないで(ください)?$|ないこと|必ず|常に|いつも|毎回|ように(して)?$|で(書いて|答えて|返して|説明して)|禁止|やめて|確認してから|聞いて|\b(always|never|don't|do not|make sure|avoid|prefer)\b/i;
+  /ヒアリング|しないで|ないで(ください)?$|ないこと|必ず|常に|いつも|毎回|ように(して)?$|で(書いて|答えて|返して|説明して)|禁止|やめて|確認してから|聞いて|\b(always|never|don't|do not|make sure|avoid|prefer)\b|\b(ask|check with me|confirm)\b.*\b(before|first)\b/i;
 // 作業の依頼らしい言い回し（〜して、〜入れて など）
 const TASK = /(して|入れて|いれて|出して|回して|上げて|あげて|走らせて|流して|やって|作って|まとめて)$|^(run|deploy|commit|push|build|test|release)\b/i;
 

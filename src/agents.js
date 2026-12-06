@@ -217,7 +217,7 @@ export async function scanAgentRuns() {
 const RETRY_WINDOW = 15 * 60_000;
 const REPLY_WINDOW = 30 * 60_000;
 export const NEGATIVE =
-  /違う|ちがう|そうじゃな|間違|まちが|やり直|やりなお|ダメ|だめ|おかしい|できてない|できていない|直ってない|なってない|じゃなくて|ではなく|足りない|不十分|微妙|いまいち|イマイチ|ヒアリングして|\b(wrong|incorrect|not what|that's not|redo|try again|doesn't work|didn't work|not working|broken|you forgot|you missed)\b|^no\b/i;
+  /違う|ちがう|そうじゃな|間違|まちが|やり直|やりなお|ダメ|だめ|おかしい|できてない|できていない|直ってない|なってない|じゃなくて|ではなく|足りない|不十分|微妙|いまいち|イマイチ|ヒアリングして|\b(wrong|incorrect|not what|that's not|not quite|nope|redo|try again|doesn't work|didn't work|not working|broken|you forgot|you missed)\b|^no\b/i;
 
 export function markRework(runs, humansBySession) {
   const bySession = new Map();
