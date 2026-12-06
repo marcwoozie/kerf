@@ -181,7 +181,7 @@
   "help.tokRun": "Sum over every API call in a run, cache reads included",
   "help.cache": "Share of input tokens read from the prompt cache",
   "help.err": "Share of tool results marked as errors",
-  "help.editor": "e opens $VISUAL or $EDITOR. For VS Code use EDITOR=\"code --wait\"",
+  "help.editor": "e opens $KERF_EDITOR, $VISUAL or $EDITOR (vi if none is set). For VS Code use EDITOR=\"code --wait\"",
   "error.E_NOT_FOUND": "That item no longer exists. Press r to rescan.",
   "error.E_READ_ONLY": "{detail} is read-only",
   "error.E_CONFLICT": "{detail} changed after the review. Press r to rescan.",
@@ -192,7 +192,7 @@
   "error.E_ALREADY_RESTORED": "This change was already undone",
   "error.SDK_MISSING": "Exact count needs @anthropic-ai/sdk. Run npm i -g @anthropic-ai/sdk",
   "error.generic": "Something failed: {detail}",
-  "cli.usage": "Usage:\n  kerf [DIR]                                       Open the TUI for a repository (default: current directory)\n  kerf --autofix [DIR]                             Pick fixes, apply them together and compare before/after\n  kerf scan [DIR] [--json] [--exact] [--model ID]  Token report\n  kerf todo [DIR] [--json] [--all]                 Suggestions, largest savings first\n  kerf dupes [DIR]                                 List duplicate lines\n  kerf unused [DIR] [--days N]                     List skills not used recently\n  kerf agents [DIR] [--all]                        Subagent performance\n  kerf projects                                    List known projects\n\nOptions:\n  --lang CODE   UI language (en, ja)\n  -h, --help    Show this help\n  -v, --version Show version",
+  "cli.usage": "Usage:\n  kerf [DIR]                                       Open the TUI for a repository (default: current directory)\n  kerf --autofix [DIR]                             Pick fixes, apply them together and compare before/after\n  kerf scan [DIR] [--json] [--exact] [--model ID]  Token report\n  kerf todo [DIR] [--json] [--all]                 Suggestions, largest savings first\n  kerf dupes [DIR]                                 List duplicate lines\n  kerf unused [DIR] [--days N]                     List skills not used recently\n  kerf agents [DIR] [--all]                        Subagent performance\n  kerf config [init] [--project]                  Show settings, or create a .kerfconfig\n  kerf projects                                    List known projects\n\nOptions:\n  --lang CODE   UI language (en, ja)\n  -h, --help    Show this help\n  -v, --version Show version",
   "cli.needsTty": "kerf needs an interactive terminal. Use kerf scan for plain output.",
   "cli.scanning": "Scanning transcripts… {done}/{total}",
   "cli.project": "Project: {dir}",
@@ -372,5 +372,10 @@
   "error.AI_FAILED": "Claude couldn’t draft a fix: {detail}",
   "error.AI_BAD_OUTPUT": "Claude’s answer wasn’t in the expected format",
   "error.AI_BAD_PATH": "Claude tried to write outside the allowed places: {detail}",
-  "error.AI_CANCELLED": "Cancelled"
+  "error.AI_CANCELLED": "Cancelled",
+  "config.files": "Config files",
+  "config.values": "Settings in effect",
+  "config.created": "Created {file}. Uncomment the lines you want to change.",
+  "config.exists": "{file} already exists",
+  "config.badLine": "Ignored a line it couldn’t read: {line}"
 }

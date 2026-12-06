@@ -181,7 +181,7 @@
   "help.tokRun": "1回の実行での全 API 呼び出しの合計。キャッシュ読み込みを含みます",
   "help.cache": "入力のうちプロンプトキャッシュから読めた割合",
   "help.err": "ツール結果のうちエラーだったものの割合",
-  "help.editor": "e で $VISUAL か $EDITOR を開きます。VS Code なら EDITOR=\"code --wait\"",
+  "help.editor": "e で $KERF_EDITOR、$VISUAL、$EDITOR の順に探して開きます（どれもなければ vi）。VS Code なら EDITOR=\"code --wait\"",
   "error.E_NOT_FOUND": "対象が見つかりません。r で再スキャンしてください。",
   "error.E_READ_ONLY": "{detail} は読み取り専用です",
   "error.E_CONFLICT": "確認のあとで {detail} が変更されました。r で再スキャンしてください。",
@@ -192,7 +192,7 @@
   "error.E_ALREADY_RESTORED": "この変更は既に元に戻してあります",
   "error.SDK_MISSING": "実測には @anthropic-ai/sdk が必要です。npm i -g @anthropic-ai/sdk を実行してください",
   "error.generic": "失敗しました: {detail}",
-  "cli.usage": "使い方:\n  kerf [DIR]                                       リポジトリの TUI を開く（既定はカレントディレクトリ）\n  kerf --autofix [DIR]                             直せるものを選んでまとめて修正し、前後を比べる\n  kerf scan [DIR] [--json] [--exact] [--model ID]  トークンレポート\n  kerf todo [DIR] [--json] [--all]                 改善候補（削れる量の大きい順）\n  kerf dupes [DIR]                                 重複行の一覧\n  kerf unused [DIR] [--days N]                     最近使っていないスキルの一覧\n  kerf agents [DIR] [--all]                        サブエージェントの性能\n  kerf projects                                    既知のプロジェクト一覧\n\nオプション:\n  --lang CODE   表示言語（en, ja）\n  -h, --help    ヘルプを表示\n  -v, --version バージョンを表示",
+  "cli.usage": "使い方:\n  kerf [DIR]                                       リポジトリの TUI を開く（既定はカレントディレクトリ）\n  kerf --autofix [DIR]                             直せるものを選んでまとめて修正し、前後を比べる\n  kerf scan [DIR] [--json] [--exact] [--model ID]  トークンレポート\n  kerf todo [DIR] [--json] [--all]                 改善候補（削れる量の大きい順）\n  kerf dupes [DIR]                                 重複行の一覧\n  kerf unused [DIR] [--days N]                     最近使っていないスキルの一覧\n  kerf agents [DIR] [--all]                        サブエージェントの性能\n  kerf config [init] [--project]                  設定を表示／.kerfconfig のひな形を作る\n  kerf projects                                    既知のプロジェクト一覧\n\nオプション:\n  --lang CODE   表示言語（en, ja）\n  -h, --help    ヘルプを表示\n  -v, --version バージョンを表示",
   "cli.needsTty": "kerf は対話できるターミナルで実行してください。テキストで出力するなら kerf scan を使います。",
   "cli.scanning": "トランスクリプトを走査中… {done}/{total}",
   "cli.project": "プロジェクト: {dir}",
@@ -372,5 +372,10 @@
   "error.AI_FAILED": "修正案を作れませんでした: {detail}",
   "error.AI_BAD_OUTPUT": "Claude の応答の形式が想定と違いました",
   "error.AI_BAD_PATH": "Claude が書いてよい場所以外に書こうとしました: {detail}",
-  "error.AI_CANCELLED": "取り消しました"
+  "error.AI_CANCELLED": "取り消しました",
+  "config.files": "設定ファイル",
+  "config.values": "今の設定",
+  "config.created": "{file} を作りました。変えたい行の # を外してください。",
+  "config.exists": "{file} はもうあります",
+  "config.badLine": "読めない行を無視しました: {line}"
 }

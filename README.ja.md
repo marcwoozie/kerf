@@ -63,7 +63,7 @@ CLAUDE.md の整理は別です。何を残すかの判断が要ります。エ�
 | `u` | 変更を戻す |
 | `r` / `t` / `?` / `q` | 再スキャン／実測／ヘルプ／終了 |
 
-VS Code で編集するなら `EDITOR="code --wait"` にしておいてください。
+エディタは `$VISUAL`、なければ `$EDITOR` を使います。kerf だけ別のものにしたいときは、[`.kerfconfig`](#設定) に `editor = nvim` と書いてください。VS Code なら `code --wait` と、閉じるまで待つオプションを付けます。
 
 ### TUI を使わない場合
 
@@ -74,6 +74,7 @@ kerf dupes          # 重複行
 kerf unused         # 使っていないスキル
 kerf agents         # サブエージェントの性能
 kerf projects       # Claude Code を使ったリポジトリの一覧
+kerf config         # 今の設定
 ```
 
 `--lang en|ja` と `--days N`（使っていないとみなす日数。既定 30）はどのコマンドでも使えます。
@@ -136,6 +137,27 @@ AI で直せるのは、ほかに古い記述の修正、エージェント定�
 - プラグインのスキルと claude.ai から同期したスキルは、更新や同期で元に戻るので書き換えません。プラグインごと無効化してください。
 - 外にデータを送るのは、実測（count_tokens API）と AI で直す（`claude -p`）を使ったときだけです。それ以外の集計はすべて手元で行い、`~/.kerf/cache` に保存します。
 
+## 設定
+
+`.kerfconfig` に書いておくと、毎回指定しなくて済みます。`~/.kerfconfig` はすべてのリポジトリに、リポジトリ直下の `.kerfconfig` はそのリポジトリだけに効きます。両方あればリポジトリの方が優先です。
+
+```ini
+editor = nvim
+lang = ja
+days = 30
+
+[ai]
+model = claude-sonnet-5-5   # AI で直すときに使うモデル
+
+[thresholds]
+large_memory = 1500         # これ以上のトークンの CLAUDE.md を「大きい」とする
+rework = 0.25               # エージェントの手戻りがこれ以上なら要修正
+```
+
+`kerf config init` でコメント付きのひな形ができます（`--project` を付けるとリポジトリ用）。`kerf config` で、今どの値が効いているかを確認できます。しきい値の一覧はひな形に書いてあります。
+
+コマンドの引数と環境変数は、設定ファイルより優先します。
+
 ## 環境変数
 
 | 変数 | |
@@ -143,6 +165,7 @@ AI で直せるのは、ほかに古い記述の修正、エージェント定�
 | `CLAUDE_CONFIG_DIR` | Claude Code の設定ディレクトリ（既定 `~/.claude`） |
 | `KERF_HOME` | kerf のキャッシュ・バックアップ・履歴の置き場所（既定 `~/.kerf`） |
 | `KERF_LANG` | 表示言語。指定がなければ macOS の表示言語、次に `LANG` を見ます |
+| `KERF_EDITOR` | kerf で使うエディタ。指定がなければ `.kerfconfig` の `editor`、`$VISUAL`、`$EDITOR`、`vi` の順 |
 | `NO_COLOR` | 色を付けない |
 
 ## コントリビュート

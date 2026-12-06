@@ -9,6 +9,8 @@ import { CATEGORIES } from './analyze.js';
 import { diagnoseAgents } from './tuning.js';
 import { buildTodos, sortTodos, readIgnored, todoVars } from './todo.js';
 import { DEFAULT_MODEL } from './tokens.js';
+import { loadConfig, flatten, userConfigPath, projectConfigPath, TEMPLATE } from './config.js';
+import { tildify } from './paths.js';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
 
@@ -56,7 +58,7 @@ function progress(t) {
 
 async function cmdScan(dir, flags, t) {
   const usage = await scanUsage({ onProgress: progress(t) });
-  const s = await scanProject(dir, { exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, usage, days: Number(flags.days) || 30 });
+  const s = await scanProject(dir, { exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, usage, days: Number(flags.days) || 30, thresholds: flags.config.thresholds });
   if (flags.json) {
     const { items, ...rest } = s;
     console.log(JSON.stringify({ ...rest, items: items.map(({ text, contextText, fullText, ...i }) => i) }, null, 2));
@@ -122,8 +124,8 @@ const rate = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
 async function cmdTodo(dir, flags, t) {
   const days = Number(flags.days) || 30;
   const usage = await scanUsage({ onProgress: progress(t) });
-  const s = await scanProject(dir, { usage, days });
-  const diagnoses = diagnoseAgents({ runs: await scanAgentRuns(), items: s.items, projectDir: dir, days });
+  const s = await scanProject(dir, { usage, days, thresholds: flags.config.thresholds });
+  const diagnoses = diagnoseAgents({ runs: await scanAgentRuns(), items: s.items, projectDir: dir, days, thresholds: flags.config.thresholds });
   const ignored = await readIgnored(dir);
   const todos = sortTodos(buildTodos({ scan: s, diagnoses })).filter((x) => flags.all || !ignored.has(x.id));
   if (flags.json) return console.log(JSON.stringify(todos, null, 2));
@@ -157,8 +159,8 @@ async function cmdAgents(dir, flags, t) {
   ];
   // 判定は定義の場所で数える範囲が変わるので、このリポジトリを見ているときだけ出す
   if (!flags.all) {
-    const s = await scanProject(dir, { usage: await scanUsage(), days: Number(flags.days) || 30 });
-    const diag = Object.fromEntries(diagnoseAgents({ runs, items: s.items, projectDir: dir }).map((d) => [d.agentType, d]));
+    const s = await scanProject(dir, { usage: await scanUsage(), days: Number(flags.days) || 30, thresholds: flags.config.thresholds });
+    const diag = Object.fromEntries(diagnoseAgents({ runs, items: s.items, projectDir: dir, thresholds: flags.config.thresholds }).map((d) => [d.agentType, d]));
     cols.push(['agents.verdict', (g) => (diag[g.agentType] ? t(`verdict.${diag[g.agentType].level}`) : '')]);
   }
   // 列幅は見出しと値の長い方に合わせる
@@ -179,19 +181,49 @@ async function cmdProjects(flags, t) {
   for (const p of list) console.log(`  ${(p.last || '').slice(0, 10)}  ${padStart(String(p.sessions), 4)}  ${p.exists ? p.display : dim(p.display)}`);
 }
 
+// 設定の確認（kerf config）と、ひな形の作成（kerf config init [--project]）
+function cmdConfig(dir, sub, flags, t) {
+  if (sub === 'init') {
+    const file = flags.project ? projectConfigPath(dir) : userConfigPath();
+    if (fs.existsSync(file)) {
+      console.error(t('config.exists', { file: tildify(file) }));
+      process.exitCode = 1;
+      return;
+    }
+    fs.writeFileSync(file, TEMPLATE);
+    return console.log(t('config.created', { file: tildify(file) }));
+  }
+  const c = flags.config;
+  if (flags.json) return console.log(JSON.stringify(c, null, 2));
+  console.log(bold(t('config.files')));
+  for (const f of [userConfigPath(), projectConfigPath(dir)]) console.log(`  ${c.sources.includes(f) ? '✓' : dim('·')} ${c.sources.includes(f) ? tildify(f) : dim(tildify(f))}`);
+  for (const e of c.errors) console.log(yellow(`  ${t('config.badLine', { line: e })}`));
+  console.log(`\n${bold(t('config.values'))}`);
+  const rows = flatten(c);
+  const w = Math.max(...rows.map(([k]) => k.length));
+  for (const [k, v] of rows) console.log(`  ${k.padEnd(w)}  ${v == null ? dim('—') : v}`);
+}
+
 export async function main(argv) {
   const { _, flags } = parseArgs(argv);
-  const lang = detectLang(flags.lang);
-  const t = translator(lang);
-  if (flags.version) return console.log(pkg.version);
-  if (flags.help) return console.log(`kerf ${pkg.version} — ${t('app.tagline')}\n\n${t('cli.usage')}`);
 
   // 引数なし、またはディレクトリだけ渡されたら TUI を開く
-  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'tui'];
+  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'config', 'tui'];
   const cmd = known.includes(_[0]) ? _[0] : _.length <= 1 ? 'tui' : _[0];
-  const target = cmd === 'tui' && _[0] !== 'tui' ? _[0] : _[1];
+  const sub = cmd === 'config' && _[1] === 'init' ? 'init' : null;
+  const target = cmd === 'tui' && _[0] !== 'tui' ? _[0] : sub ? _[2] : _[1];
   const dir = path.resolve(target || process.cwd());
+
+  // 優先順位: 引数 → 環境変数 → リポジトリの .kerfconfig → ~/.kerfconfig → 既定値
+  const config = loadConfig(dir);
+  flags.config = config;
+  if (flags.days == null && config.days) flags.days = config.days;
+  const t = translator(detectLang(flags.lang, config.lang));
+  if (flags.version) return console.log(pkg.version);
+  if (flags.help) return console.log(`kerf ${pkg.version} — ${t('app.tagline')}\n\n${t('cli.usage')}`);
   switch (cmd) {
+    case 'config':
+      return cmdConfig(dir, sub, flags, t);
     case 'scan':
       return cmdScan(dir, flags, t);
     case 'todo':
@@ -211,7 +243,7 @@ export async function main(argv) {
         return;
       }
       const { runTui } = await import('./tui/index.js');
-      return runTui({ project: dir, t, exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, days: Number(flags.days) || 30, autofix: Boolean(flags.autofix) });
+      return runTui({ project: dir, t, exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, days: Number(flags.days) || 30, autofix: Boolean(flags.autofix), config });
     }
     default:
       console.error(t('cli.unknownCommand', { cmd }));

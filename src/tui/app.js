@@ -29,7 +29,8 @@ const LEVEL_COLOR = { cut: theme.red, fix: theme.yellow, tune: theme.blue, warn:
 const actionLabel = (a) =>
   !a ? null : a.op?.type === 'trash' ? 'keys.trash' : a.op?.type === 'togglePlugin' ? 'keys.disablePlugin' : a.write ? (a.write.create ? 'keys.createCommand' : 'keys.append') : 'keys.edit';
 
-export function App({ project, t, exact: exactInit = false, model, days = 30, exactAvailable, autofix = false }) {
+export function App({ project, t, exact: exactInit = false, model, days = 30, exactAvailable, autofix = false, config = {} }) {
+  const thresholds = config.thresholds || {};
   const { exit, suspendTerminal } = useApp();
   const { columns, rows } = useWindowSize();
 
@@ -71,7 +72,7 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
       try {
         if (refresh || !usageRef.current) usageRef.current = await scanUsage({ onProgress: (done, total) => setProgress({ done, total }) });
         setProgress(null);
-        const scan = await scanProject(project, { exact: exactCount, model, usage: usageRef.current, days });
+        const scan = await scanProject(project, { exact: exactCount, model, usage: usageRef.current, days, thresholds });
         if (refresh || !runsRef.current) runsRef.current = await scanAgentRuns();
         const history = await readHistory();
         setIgnored(await readIgnored(project));
@@ -135,7 +136,8 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
     async (initial, name) => {
       const tmp = path.join(os.tmpdir(), `kerf-${process.pid}-${name}`);
       await fs.writeFile(tmp, initial);
-      const [cmd, ...args] = (process.env.VISUAL || process.env.EDITOR || 'vi').split(/\s+/).filter(Boolean);
+      // kerf だけ別のエディタにしたいときは KERF_EDITOR か .kerfconfig の editor。なければふだんの VISUAL / EDITOR
+      const [cmd, ...args] = (process.env.KERF_EDITOR || config.editor || process.env.VISUAL || process.env.EDITOR || 'vi').split(/\s+/).filter(Boolean);
       let failed = null;
       await suspendTerminal(async () => {
         const r = spawnSync(cmd, [...args, tmp], { stdio: 'inherit' });
@@ -187,7 +189,7 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
   // ---- 表示用のデータ ----
   const scan = data?.scan;
   const report = useMemo(() => (runsRef.current ? agentReport(runsRef.current, agentScope === 'all' ? null : project, { recent: Infinity }) : null), [data, agentScope, project]);
-  const diagnoses = useMemo(() => (scan && runsRef.current ? diagnoseAgents({ runs: runsRef.current, items: scan.items, projectDir: project, days }) : []), [data, project, days]);
+  const diagnoses = useMemo(() => (scan && runsRef.current ? diagnoseAgents({ runs: runsRef.current, items: scan.items, projectDir: project, days, thresholds }) : []), [data, project, days]);
   const todos = useMemo(() => (scan ? sortTodos(buildTodos({ scan, diagnoses }), ignored) : []), [scan, diagnoses, ignored]);
   const lists = useMemo(
     () => (scan ? buildLists({ scan, history: data.history, report, diagnoses, todos, ignored, skillFilter, query }) : null),
@@ -237,7 +239,7 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
         const i = next++;
         try {
           const req = buildRequest(scan, targets[i], { lang, runs: runsRef.current || [] });
-          const res = await runClaude(req.prompt, { signal: ctrl.signal });
+          const res = await runClaude(req.prompt, { signal: ctrl.signal, model: config.ai?.model || undefined });
           const out = toOps(scan, req, res.text);
           results.push({ ...out, req });
           jobs[i].status = 'done';

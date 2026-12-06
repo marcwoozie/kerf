@@ -8,14 +8,15 @@ import { findHabits, normalize } from './habits.js';
 import { NEGATIVE } from './agents.js';
 
 // discover → トークン計測 → 使用状況 → 分析 をまとめて行う
-export async function scanProject(projectDir, { exact = false, model = DEFAULT_MODEL, usage, days = 30 } = {}) {
+export async function scanProject(projectDir, { exact = false, model = DEFAULT_MODEL, usage, days = 30, thresholds = {} } = {}) {
   const result = await discover(projectDir);
   const counter = exact ? await exactCounter(model) : null;
   await measure(result.items, counter);
   usage ||= await scanUsage();
   attachUsage(result.items, usage, result.project.dir);
   return {
-    ...activityOf(result, usage, days),
+    ...activityOf(result, usage, days, { minSessions: thresholds.habit_sessions }),
+    thresholds,
     ...result,
     exact,
     model: exact ? model : null,
@@ -28,7 +29,7 @@ export async function scanProject(projectDir, { exact = false, model = DEFAULT_M
 }
 
 // このリポジトリの使い方: 日ごとの使用量、コンテキストの自動要約、繰り返している指示
-export function activityOf(result, usage, days, now = Date.now()) {
+export function activityOf(result, usage, days, { minSessions, now = Date.now() } = {}) {
   const slug = result.project.slug;
   const cutoff = new Date(now - days * 86400_000).toISOString();
   const cutoffDay = cutoff.slice(0, 10);
@@ -39,7 +40,7 @@ export function activityOf(result, usage, days, now = Date.now()) {
     .filter((i) => i.group === 'memory' && i.load !== 'off')
     .map((i) => i.contextText)
     .join('\n');
-  const habits = findHabits(act.prompts.filter(recent), { written });
+  const habits = findHabits(act.prompts.filter(recent), { written, ...(minSessions ? { minSessions } : {}) });
   // ほかのリポジトリでも言っている進め方の指示は、ユーザーの CLAUDE.md に書く方がよい
   const others = (usage.projects || []).filter((p) => p.slug !== slug).map((p) => p.activity?.prompts.filter(recent).map((x) => normalize(x.text)) || []);
   for (const h of habits) if (h.kind === 'rule') h.otherProjects = others.filter((ps) => ps.some((t) => t.includes(h.key))).length;

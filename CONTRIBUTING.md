@@ -29,6 +29,7 @@ Point kerf at a different Claude config with `CLAUDE_CONFIG_DIR=/path/to/.claude
 | `src/todo.js` | Turns all findings into suggestions, and the ignore list |
 | `src/autofix.js` | Which suggestions can be fixed without judgement |
 | `src/ai.js` | Drafts judgement fixes with `claude -p` |
+| `src/config.js` | Reads `~/.kerfconfig` and the repository's `.kerfconfig` |
 | `src/actions.js` | Preview → apply → undo for every change |
 | `src/cli.js` | Commands (`kerf scan`, `kerf todo`, …) |
 | `src/tui/` | The terminal UI (`app.js` screens and keys, `ui.js` shared components) |

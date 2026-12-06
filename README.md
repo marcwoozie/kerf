@@ -63,7 +63,7 @@ Trimming CLAUDE.md or rewriting an agent definition is different. Someone has to
 | `u` | undo a change |
 | `r` / `t` / `?` / `q` | rescan / exact count / help / quit |
 
-For VS Code, set `EDITOR="code --wait"`.
+kerf uses `$VISUAL`, then `$EDITOR`. To use something else just for kerf, put `editor = nvim` in your [`.kerfconfig`](#configuration). For VS Code, add `--wait` so kerf knows when you're done: `code --wait`.
 
 ### Without the TUI
 
@@ -74,6 +74,7 @@ kerf dupes          # duplicate lines
 kerf unused         # skills you don't use
 kerf agents         # subagent performance
 kerf projects       # repos you've used Claude Code in
+kerf config         # settings in effect
 ```
 
 All commands take `--lang en|ja` and `--days N` (how long before a skill counts as unused; default 30).
@@ -136,6 +137,27 @@ These thresholds are educated guesses. If they don't fit how you work, please op
 - Plugin skills and skills synced from claude.ai are read-only, since an update or sync would put them back. Disable the plugin instead.
 - kerf only sends data out when you use exact counting (count_tokens API) or Fix with AI (`claude -p`). Everything else runs locally and is cached in `~/.kerf/cache`.
 
+## Configuration
+
+Put settings you'd otherwise repeat in a `.kerfconfig`. `~/.kerfconfig` applies everywhere; a `.kerfconfig` at the root of a repo applies to that repo only and wins over the global one.
+
+```ini
+editor = nvim
+lang = en
+days = 30
+
+[ai]
+model = claude-sonnet-5-5   # model for Fix with AI
+
+[thresholds]
+large_memory = 1500         # CLAUDE.md files above this many tokens count as large
+rework = 0.25               # agents with at least this much rework are marked "fix"
+```
+
+`kerf config init` writes a commented template (add `--project` for the repo one). `kerf config` shows the values in effect. The template lists every threshold.
+
+Command-line flags and environment variables override the file.
+
 ## Environment variables
 
 | Variable | |
@@ -143,6 +165,7 @@ These thresholds are educated guesses. If they don't fit how you work, please op
 | `CLAUDE_CONFIG_DIR` | Claude Code config directory (default `~/.claude`) |
 | `KERF_HOME` | where kerf keeps its cache, backups and history (default `~/.kerf`) |
 | `KERF_LANG` | UI language. Defaults to the macOS display language, then `LANG` |
+| `KERF_EDITOR` | editor for kerf. Defaults to `editor` in `.kerfconfig`, then `$VISUAL`, `$EDITOR`, `vi` |
 | `NO_COLOR` | turn off colors |
 
 ## Contributing

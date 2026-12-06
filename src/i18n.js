@@ -50,8 +50,8 @@ export function macLanguage() {
   }
 }
 
-export function detectLang(explicit) {
-  const candidates = [explicit, process.env.KERF_LANG, process.env.LC_ALL, process.env.LC_MESSAGES, macLanguage(), process.env.LANG];
+export function detectLang(explicit, configured) {
+  const candidates = [explicit, process.env.KERF_LANG, configured, process.env.LC_ALL, process.env.LC_MESSAGES, macLanguage(), process.env.LANG];
   try {
     candidates.push(Intl.DateTimeFormat().resolvedOptions().locale);
   } catch {}

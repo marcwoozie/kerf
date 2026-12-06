@@ -11,7 +11,8 @@ import { estimateTokens } from '../src/tokens.js';
 import { findImports } from '../src/discover.js';
 import { resolveLang, availableLocales, loadLocale } from '../src/i18n.js';
 import { scanAgentRuns, agentReport, markRework } from '../src/agents.js';
-import { judge, diagnoseAgents } from '../src/tuning.js';
+import { judge, diagnoseAgents, limitsFrom } from '../src/tuning.js';
+import { parseConfig, loadConfig } from '../src/config.js';
 import { buildTodos, sortTodos } from '../src/todo.js';
 import { findHabits, commandName } from '../src/habits.js';
 import { findStale } from '../src/stale.js';
@@ -302,5 +303,35 @@ test('AI fixes: prompt with evidence, parse the answer, only allowed paths', asy
     assert.throws(() => toOps(s, req, 'no files here'), /AI_BAD_OUTPUT/);
   } finally {
     delete process.env.KERF_CLAUDE_BIN;
+  }
+});
+
+test('.kerfconfig: user and project files, project wins, thresholds take effect', async () => {
+  const { values, errors } = parseConfig('editor = nvim  # comment\nlang = "ja"\n\n[thresholds]\nlarge-memory = 1_000\nrework = 0.4\nnonsense line\n');
+  assert.deepEqual(values, { editor: 'nvim', lang: 'ja', thresholds: { large_memory: 1000, rework: 0.4 } });
+  assert.equal(errors.length, 1);
+
+  await fs.writeFile(path.join(fx.home, '.kerfconfig'), 'editor = vim\ndays = 60\n[thresholds]\nlarge_memory = 1\n');
+  await fs.writeFile(path.join(fx.project, '.kerfconfig'), 'editor = nvim\n');
+  try {
+    const c = loadConfig(fx.project);
+    assert.equal(c.editor, 'nvim', 'the repository file wins');
+    assert.equal(c.days, 60);
+    assert.equal(c.thresholds.large_memory, 1);
+    assert.equal(c.thresholds.rework, 0.25, 'unset keys keep their defaults');
+    assert.equal(c.sources.length, 2);
+
+    // しきい値を下げると、小さな CLAUDE.md も「大きい」として出る
+    const s = await scanProject(fx.project, { thresholds: c.thresholds });
+    assert.ok(buildTodos({ scan: s }).some((x) => x.kind === 'large'));
+    const plain = await scanProject(fx.project);
+    assert.ok(!buildTodos({ scan: plain }).some((x) => x.kind === 'large'));
+    // エージェントの判定にも効く
+    const g = { runs: 10, successRate: 1, toolErrorRate: 0, reworkRate: 0.3, toolCallsP50: 20 };
+    assert.equal(judge(g, null, limitsFrom({ rework: 0.5 })).level, 'ok');
+    assert.equal(judge(g, null, limitsFrom({})).level, 'fix');
+  } finally {
+    await fs.rm(path.join(fx.home, '.kerfconfig'));
+    await fs.rm(path.join(fx.project, '.kerfconfig'));
   }
 });

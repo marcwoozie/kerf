@@ -14,6 +14,7 @@ import { commandName } from './habits.js';
 export const LARGE_MEMORY = 1500;
 
 export function buildTodos({ scan, diagnoses = [] }) {
+  const large = scan.thresholds?.large_memory ?? LARGE_MEMORY;
   const todos = [];
   const byId = Object.fromEntries(scan.items.map((i) => [i.id, i]));
   const idle = new Set(scan.unused);
@@ -24,7 +25,7 @@ export function buildTodos({ scan, diagnoses = [] }) {
     if (it.note?.startsWith('truncated:')) {
       todos.push({ id: `truncated:${it.path}`, kind: 'truncated', level: 'warn', tokens: null, vars: { name: it.display, n: it.note.split(':')[1] }, target: { tab: 'memory', key: it.id }, action: editAction(it) });
     }
-    if (it.tokens >= LARGE_MEMORY && !it.readOnly) {
+    if (it.tokens >= large && !it.readOnly) {
       // tokens はファイルの大きさ。どれだけ削れるかは中身次第なので size を立てて区別する
       todos.push({ id: `large:${it.path}`, kind: 'large', level: 'tune', tokens: it.tokens, size: true, vars: { name: it.display, tokens: it.tokens }, target: { tab: 'memory', key: it.id }, action: editAction(it) });
     }

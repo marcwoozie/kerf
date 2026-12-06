@@ -31,10 +31,10 @@ export function claudeAvailable() {
   }
 }
 
-export function runClaude(prompt, { signal } = {}) {
+export function runClaude(prompt, { signal, model } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'kerf-ai-'));
   return new Promise((resolve, reject) => {
-    const child = spawn(claudeBin(), ['-p', '--output-format', 'json', '--tools', '', '--no-session-persistence'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(claudeBin(), ['-p', '--output-format', 'json', '--tools', '', '--no-session-persistence', ...(model ? ['--model', model] : [])], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const done = (fn) => {
