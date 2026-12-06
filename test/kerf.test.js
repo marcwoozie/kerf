@@ -1,0 +1,306 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { makeFixture } from './helpers.js';
+import { scanProject } from '../src/scan.js';
+import { plan, apply, restore, readHistory } from '../src/actions.js';
+import { diffLines, diffStats } from '../src/diff.js';
+import { splitFrontmatter, setFrontmatterKey } from '../src/frontmatter.js';
+import { estimateTokens } from '../src/tokens.js';
+import { findImports } from '../src/discover.js';
+import { resolveLang, availableLocales, loadLocale } from '../src/i18n.js';
+import { scanAgentRuns, agentReport, markRework } from '../src/agents.js';
+import { judge, diagnoseAgents } from '../src/tuning.js';
+import { buildTodos, sortTodos } from '../src/todo.js';
+import { findHabits, commandName } from '../src/habits.js';
+import { findStale } from '../src/stale.js';
+import { buildRequest, runClaude, toOps, startupDelta } from '../src/ai.js';
+
+let fx;
+before(async () => {
+  fx = await makeFixture();
+});
+after(async () => {
+  await fx.cleanup();
+});
+
+const byName = (s, kind, name) => s.items.find((i) => i.kind === kind && (i.name === name || i.display.endsWith(name)));
+
+test('discovers memory files, imports, rules and auto memory', async () => {
+  const s = await scanProject(fx.project);
+  const disp = s.items.filter((i) => i.group === 'memory').map((i) => `${i.kind}:${i.load}:${path.basename(i.path)}`);
+  assert.ok(disp.includes('memory:startup:CLAUDE.md'));
+  assert.ok(disp.includes('import:startup:style.md'), 'follows @imports');
+  assert.ok(!disp.some((d) => d.endsWith('import.md')), 'ignores @ inside code blocks');
+  assert.ok(disp.includes('rule:conditional:ts.md'));
+  assert.ok(disp.includes('rule:startup:general.md'));
+  assert.ok(disp.includes('memory:lazy:CLAUDE.md'), 'nested CLAUDE.md is lazy');
+  assert.ok(disp.includes('automemory:startup:MEMORY.md'));
+  assert.ok(disp.includes('automemory:lazy:node.md'));
+  assert.ok(s.summary.startup > 0);
+});
+
+test('discovers skills, commands and plugin skills with usage', async () => {
+  const s = await scanProject(fx.project);
+  const pdf = byName(s, 'skill', 'pdf-tool');
+  assert.equal(pdf.usage.count, 1);
+  assert.equal(byName(s, 'skill', 'old-thing').description, 'An old skill that nobody uses anymore.');
+  assert.equal(byName(s, 'skill', 'deploy').load, 'off');
+  assert.equal(byName(s, 'command', 'review').usage.count, 1);
+  const charts = byName(s, 'skill', 'toolkit:charts');
+  assert.equal(charts.readOnly, true);
+  assert.equal(charts.usage.count, 1);
+  const unusedNames = s.unused.map((id) => s.items.find((i) => i.id === id).name);
+  assert.deepEqual(unusedNames, ['old-thing']);
+});
+
+test('finds exact and near duplicate lines across files', async () => {
+  const s = await scanProject(fx.project);
+  const exact = s.duplicates.find((g) => g.type === 'exact');
+  assert.ok(exact);
+  assert.equal(exact.occurrences.length, 2);
+  assert.match(exact.occurrences[0].text, /pnpm for package/);
+  const near = s.duplicates.find((g) => g.type === 'near');
+  assert.ok(near, 'near duplicates detected');
+});
+
+test('remove duplicates: preview, apply, conflict detection, restore', async () => {
+  let s = await scanProject(fx.project);
+  const g = s.duplicates.find((x) => x.type === 'exact');
+  const occ = g.occurrences[1];
+  const p = await plan(s, { type: 'removeDuplicates', removals: [{ id: occ.itemId, line: occ.line }] });
+  assert.equal(p.changes.length, 1);
+  assert.deepEqual(p.changes[0].stats, { added: 0, removed: 1 });
+  const original = await fs.readFile(p.changes[0].path, 'utf8');
+
+  // プレビュー後に書き換えられたら適用しない
+  await fs.writeFile(p.changes[0].path, original + '\nextra\n');
+  await assert.rejects(apply(p), { code: 'E_CONFLICT' });
+  await fs.writeFile(p.changes[0].path, original);
+
+  const entry = await apply(p, { project: fx.project });
+  const after = await fs.readFile(p.changes[0].path, 'utf8');
+  assert.ok(!after.includes(occ.text));
+  await restore(entry.id);
+  assert.equal(await fs.readFile(p.changes[0].path, 'utf8'), original);
+  const hist = await readHistory();
+  assert.ok(hist.find((h) => h.id === entry.id).restoredAt);
+  await assert.rejects(restore(entry.id), { code: 'E_ALREADY_RESTORED' });
+});
+
+test('trash a skill directory and restore it', async () => {
+  const s = await scanProject(fx.project);
+  const it = byName(s, 'skill', 'old-thing');
+  const p = await plan(s, { type: 'trash', id: it.id });
+  const entry = await apply(p);
+  await assert.rejects(fs.access(it.dir));
+  await restore(entry.id);
+  await fs.access(path.join(it.dir, 'scripts', 'run.sh'));
+});
+
+test('read-only items cannot be changed', async () => {
+  const s = await scanProject(fx.project);
+  const it = byName(s, 'skill', 'toolkit:charts');
+  await assert.rejects(plan(s, { type: 'trash', id: it.id }), { code: 'E_READ_ONLY' });
+});
+
+test('toggle invocation and plugin', async () => {
+  const s = await scanProject(fx.project);
+  const it = byName(s, 'skill', 'pdf-tool');
+  const p = await plan(s, { type: 'toggleInvocation', id: it.id, disabled: true });
+  assert.match(p.changes[0].after, /disable-model-invocation: true/);
+  const pp = await plan(s, { type: 'togglePlugin', plugin: 'toolkit@mkt', enabled: false });
+  assert.equal(JSON.parse(pp.changes[0].after).enabledPlugins['toolkit@mkt'], false);
+  await apply(pp);
+  const s2 = await scanProject(fx.project);
+  assert.equal(byName(s2, 'skill', 'toolkit:charts').load, 'off');
+});
+
+test('diff', () => {
+  const ops = diffLines('a\nb\nc\nd', 'a\nc\nd\ne');
+  assert.deepEqual(diffStats(ops), { added: 1, removed: 1 });
+  assert.deepEqual(
+    ops.map((o) => o.op + o.text),
+    [' a', '-b', ' c', ' d', '+e'],
+  );
+});
+
+test('frontmatter', () => {
+  const { data } = splitFrontmatter('---\nname: x\ndescription: "a: b"\nlist: [a, b]\n---\nbody');
+  assert.deepEqual(data, { name: 'x', description: 'a: b', list: ['a', 'b'] });
+  const t = setFrontmatterKey('---\nname: x\n---\nbody', 'disable-model-invocation', 'true');
+  assert.equal(t, '---\nname: x\ndisable-model-invocation: true\n---\nbody');
+  assert.equal(setFrontmatterKey(t, 'disable-model-invocation', null), '---\nname: x\n---\nbody');
+});
+
+test('imports ignore emails and inline code', () => {
+  assert.deepEqual(findImports('mail me@example.com, see @a/b.md and `@c/d.md`\n@~/x.md'), ['a/b.md', '~/x.md']);
+});
+
+test('token estimate grows with text and handles CJK', () => {
+  assert.ok(estimateTokens('hello world '.repeat(100)) > 250);
+  assert.ok(estimateTokens('日本語の文章です') >= 8);
+  assert.equal(estimateTokens(''), 0);
+});
+
+test('locales have identical keys', () => {
+  const en = Object.keys(loadLocale('en')).sort();
+  for (const l of availableLocales()) assert.deepEqual(Object.keys(loadLocale(l)).sort(), en, `locale ${l}`);
+  assert.equal(resolveLang('ja_JP.UTF-8'), 'ja');
+  assert.equal(resolveLang('en_US.UTF-8'), 'en');
+  assert.deepEqual(availableLocales(), ['en', 'ja']);
+  assert.equal(resolveLang('fr_FR'), null);
+});
+
+test('subagent runs: dedupes repeated usage lines and merges parent results', async () => {
+  const runs = await scanAgentRuns();
+  assert.equal(runs.length, 1);
+  const r = runs[0];
+  assert.equal(r.agentType, 'reviewer');
+  assert.equal(r.status, 'completed');
+  assert.equal(r.durationMs, 12000, 'uses the duration reported to the parent');
+  assert.equal(r.turns, 2);
+  assert.deepEqual(r.tokens, { input: 15, cacheRead: 1000, cacheWrite: 1200, output: 150 });
+  assert.equal(r.totalTokens, 2365, 'sums the subagent turns, not the parent figure');
+  assert.equal(r.peakContext, 1205);
+  assert.equal(r.toolCalls, 2);
+  assert.equal(r.toolErrors, 1);
+  assert.equal(r.model, 'claude-haiku-5-5');
+
+  const rep = agentReport(runs, fx.project);
+  assert.equal(rep.total, 1);
+  const g = rep.byType[0];
+  assert.equal(g.toolErrorRate, 0.5);
+  assert.equal(g.successRate, 1);
+  assert.equal(Math.round(g.cacheHitRate * 1000), Math.round((1000 / 2215) * 1000));
+  assert.equal(agentReport(runs, path.join(fx.home, 'elsewhere')).total, 0);
+});
+
+test('rework: a correction right after the result, and a re-run without user input', () => {
+  const run = (id, start, endAt) => ({ id, session: 's1', agentType: 'designer', start, endAt });
+  const runs = [run('a', '2026-01-01T00:00:00Z', '2026-01-01T00:05:00Z'), run('b', '2026-01-01T00:06:00Z', '2026-01-01T00:10:00Z'), run('c', '2026-01-01T01:00:00Z', '2026-01-01T01:05:00Z')];
+  markRework(runs, {
+    s1: [
+      { at: '2026-01-01T00:11:00Z', text: 'ちょっと違うな、もっとシンプルに' },
+      { at: '2026-01-01T01:06:00Z', text: 'いいね、コミットして' },
+    ],
+  });
+  const [a, b, c] = runs;
+  assert.equal(a.retried, true, 're-launched before the user said anything');
+  assert.ok(!a.corrected, 'b finished before the user replied, so the reply belongs to b');
+  assert.equal(b.corrected, true);
+  assert.match(b.followUp, /違う/);
+  assert.ok(!c.corrected);
+  assert.equal(c.followUp, 'いいね、コミットして');
+});
+
+test('agent verdicts and the to-do list', async () => {
+  const g = (o) => ({ runs: 10, successRate: 1, toolErrorRate: 0, reworkRate: 0, toolCallsP50: 20, reportCharsAvg: 2000, peakContextAvg: 40000, ...o });
+  assert.equal(judge(null, { tokens: 80, load: 'startup' }).level, 'cut');
+  assert.equal(judge(g({ toolCallsP50: 1 }), null).reasons[0].code, 'trivial');
+  assert.equal(judge(g({ reworkRate: 0.4 }), null).level, 'fix');
+  assert.equal(judge(g({ reportCharsAvg: 12000 }), null).level, 'tune');
+  assert.equal(judge(g({}), null).level, 'ok');
+  assert.equal(judge(g({ runs: 2, toolCallsP50: 1 }), null).level, 'few', 'rates need at least 3 runs');
+
+  const s = await scanProject(fx.project);
+  const todos = sortTodos(buildTodos({ scan: s, diagnoses: diagnoseAgents({ runs: [], items: s.items, projectDir: fx.project }) }));
+  const idle = todos.find((x) => x.kind === 'idleSkill' && x.vars.name === 'old-thing');
+  assert.ok(idle, 'unused skill becomes a to-do');
+  assert.deepEqual(idle.action.op, { type: 'trash', id: byName(s, 'skill', 'old-thing').id });
+  assert.ok(todos.some((x) => x.kind === 'duplicates'));
+  const withTokens = todos.filter((x) => x.tokens != null).map((x) => x.tokens);
+  assert.deepEqual(withTokens, [...withTokens].sort((a, b) => b - a), 'largest savings first');
+});
+
+test('habits: repeated rules and tasks across sessions', () => {
+  const p = (session, text) => ({ session, at: '2026-01-01T00:00:00Z', text });
+  const prompts = [
+    p('a', 'ヒアリングして'),
+    p('b', '決めることはヒアリングして'),
+    p('c', '続けてヒアリングして\n実機に入れて'),
+    p('a', '実機に入れて'),
+    p('b', 'つないだので実機に入れて'),
+    p('a', 'yes'),
+    p('b', 'yes'),
+    p('c', 'yes'),
+    p('a', 'コミットして'),
+  ];
+  const hs = findHabits(prompts, { written: '' });
+  const rule = hs.find((h) => h.kind === 'rule');
+  assert.equal(rule.text, 'ヒアリングして');
+  assert.equal(rule.sessions, 3);
+  const task = hs.find((h) => h.kind === 'task');
+  assert.equal(task.text, '実機に入れて');
+  assert.equal(commandName(task.text), 'device');
+  assert.ok(!hs.some((h) => h.key === 'yes'), 'acknowledgements are not habits');
+  assert.ok(!hs.some((h) => h.text === 'コミットして'), 'needs 3 sessions');
+  assert.equal(findHabits(prompts, { written: '- 決めることはヒアリングしてから進める' }).find((h) => h.kind === 'rule').alreadyWritten, true);
+});
+
+test('stale references: missing paths and scripts in CLAUDE.md', async () => {
+  const dir = await fs.mkdtemp(path.join(fx.home, 'stale-'));
+  await fs.mkdir(path.join(dir, 'server', 'internal', 'ids'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ scripts: { lint: 'x' } }));
+  const md = ['See `server/internal/ids` and `internal/ids`.', 'Old: `server/legacy/main.go`, `window.KD`, `works/[id]`.', '```sh', 'npm run lint', 'npm run gone', '```'].join('\n');
+  const item = { id: 'm', group: 'memory', load: 'startup', path: path.join(dir, 'CLAUDE.md'), display: 'CLAUDE.md', contextText: md };
+  const found = findStale([item], dir).map((x) => `${x.kind}:${x.ref}:${x.line}`);
+  assert.deepEqual(found, ['path:server/legacy/main.go:2', 'script:npm run gone:5']);
+});
+
+test('write: appends or creates files only inside the project or the user CLAUDE.md', async () => {
+  const s = await scanProject(fx.project);
+  const cmd = path.join(fx.project, '.claude', 'commands', 'deploy-x.md');
+  const p = await plan(s, { type: 'write', path: cmd, content: 'deploy\n', create: true });
+  await apply(p, { project: fx.project });
+  assert.equal(await fs.readFile(cmd, 'utf8'), 'deploy\n');
+  await assert.rejects(plan(s, { type: 'write', path: cmd, content: 'x', create: true }), /E_EXISTS/);
+  await assert.rejects(plan(s, { type: 'write', path: path.join(fx.home, 'elsewhere.md'), content: 'x' }), /E_READ_ONLY/);
+  await plan(s, { type: 'write', path: path.join(fx.claude, 'CLAUDE.md'), content: 'x' });
+  // 取り消すと新しく作ったファイルは消える
+  await restore((await readHistory())[0].id);
+  await assert.rejects(fs.access(cmd));
+});
+
+test('AI fixes: prompt with evidence, parse the answer, only allowed paths', async () => {
+  const s = await scanProject(fx.project);
+  const memory = s.items.find((i) => i.path === path.join(fx.project, 'CLAUDE.md'));
+  const todo = { id: 'large:x', kind: 'large', vars: {}, target: { tab: 'memory', key: memory.id } };
+  s.habits = [{ kind: 'rule', text: 'ヒアリングして', sessions: 4, otherProjects: 1 }];
+  s.corrections = [{ text: 'そうじゃなくて、ネイティブアプリ感を出したい' }];
+  s.areas = [{ area: 'app/lib/', read: 10, edit: 5 }];
+  const req = buildRequest(s, todo, { lang: 'ja' });
+  assert.match(req.prompt, /app\/lib\/: read 10, edited 5/);
+  assert.match(req.prompt, /do NOT add it here/);
+  assert.match(req.prompt, /ネイティブアプリ感/);
+  assert.match(req.prompt, /<original path="CLAUDE.md">/);
+
+  // 偽の claude で応答を返す
+  const bin = path.join(fx.home, 'fake-claude.mjs');
+  const answer = [
+    '<summary>\n- テストの節を .claude/rules/testing.md に移しました\n</summary>',
+    '<file path="CLAUDE.md">\n# Project\n\nKeep only what every session needs.\n</file>',
+    '<file path=".claude/rules/testing.md">\n---\npaths:\n  - "test/**"\n---\n\nRun tests.\n</file>',
+  ].join('\n');
+  await fs.writeFile(bin, `#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on('end',()=>console.log(JSON.stringify({result:${JSON.stringify(answer)},total_cost_usd:0.01})));\n`, { mode: 0o755 });
+  process.env.KERF_CLAUDE_BIN = bin;
+  try {
+    const res = await runClaude(req.prompt);
+    const { ops, summary } = toOps(s, req, res.text);
+    assert.match(summary, /testing\.md/);
+    assert.deepEqual(
+      ops.map((o) => [path.relative(fx.project, o.path), Boolean(o.create)]),
+      [
+        ['CLAUDE.md', false],
+        ['.claude/rules/testing.md', true],
+      ],
+    );
+    assert.equal(startupDelta(ops[1]), 0, 'a rule with paths: does not load at startup');
+    assert.ok(startupDelta(ops[0], req.original) > 0);
+    assert.throws(() => toOps(s, req, '<file path="../outside.md">x</file>'), /AI_BAD_PATH/);
+    assert.throws(() => toOps(s, req, 'no files here'), /AI_BAD_OUTPUT/);
+  } finally {
+    delete process.env.KERF_CLAUDE_BIN;
+  }
+});

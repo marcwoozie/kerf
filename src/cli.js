@@ -1,0 +1,221 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { detectLang, translator } from './i18n.js';
+import { scanProject } from './scan.js';
+import { scanUsage, listProjects } from './usage.js';
+import { scanAgentRuns, agentReport } from './agents.js';
+import { CATEGORIES } from './analyze.js';
+import { diagnoseAgents } from './tuning.js';
+import { buildTodos, sortTodos, readIgnored, todoVars } from './todo.js';
+import { DEFAULT_MODEL } from './tokens.js';
+
+const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
+
+export function parseArgs(argv) {
+  const args = { _: [], flags: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h') args.flags.help = true;
+    else if (a === '-v') args.flags.version = true;
+    else if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split('=');
+      if (v !== undefined) args.flags[k] = v;
+      else if (['lang', 'days', 'model'].includes(k)) args.flags[k] = argv[++i];
+      else args.flags[k] = true;
+    } else args._.push(a);
+  }
+  return args;
+}
+
+const color = process.stdout.isTTY && !process.env.NO_COLOR;
+const c = (code) => (s) => (color ? `\x1b[${code}m${s}\x1b[0m` : String(s));
+const dim = c(2);
+const bold = c(1);
+const cyan = c(36);
+const yellow = c(33);
+
+// 全角文字の幅を考慮したパディング
+function width(s) {
+  let w = 0;
+  for (const ch of s) w += /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 2 : 1;
+  return w;
+}
+const padEnd = (s, n) => s + ' '.repeat(Math.max(0, n - width(s)));
+const padStart = (s, n) => ' '.repeat(Math.max(0, n - width(s))) + s;
+const num = (n) => n.toLocaleString('en-US');
+const bar = (v, max, len = 24) => '█'.repeat(Math.round((v / (max || 1)) * len)).padEnd(len, '·');
+
+function progress(t) {
+  if (!process.stderr.isTTY) return undefined;
+  return (done, total) => {
+    if (done % 25 === 0 || done === total) process.stderr.write(`\r${dim(t('cli.scanning', { done, total }))}`);
+    if (done === total) process.stderr.write('\r\x1b[K');
+  };
+}
+
+async function cmdScan(dir, flags, t) {
+  const usage = await scanUsage({ onProgress: progress(t) });
+  const s = await scanProject(dir, { exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, usage, days: Number(flags.days) || 30 });
+  if (flags.json) {
+    const { items, ...rest } = s;
+    console.log(JSON.stringify({ ...rest, items: items.map(({ text, contextText, fullText, ...i }) => i) }, null, 2));
+    return;
+  }
+  console.log(bold(t('cli.project', { dir: s.project.display })));
+  console.log(t('cli.total', { tokens: bold(cyan(num(s.summary.startup))), kind: s.exact ? t('common.exact') : t('common.estimate') }));
+  console.log();
+  console.log(bold(t('cli.byCategory')));
+  const max = Math.max(...CATEGORIES.map((k) => s.summary.byCategory[k].startup));
+  for (const k of CATEGORIES) {
+    const v = s.summary.byCategory[k];
+    if (!v.count) continue;
+    console.log(`  ${padEnd(t(`cat.${k}`), 14)} ${padStart(num(v.startup), 8)}  ${cyan(bar(v.startup, max))}  ${dim(`${v.count}`)}`);
+  }
+  console.log();
+  console.log(bold(t('cli.topItems')));
+  const top = s.items.filter((i) => i.load === 'startup').sort((a, b) => b.tokens - a.tokens).slice(0, 12);
+  for (const i of top) {
+    console.log(`  ${padStart(num(i.tokens), 7)}  ${padEnd(t(`cat.${i.kind}`), 12)} ${i.group === 'skills' ? i.name : i.display}`);
+  }
+  console.log();
+  const wasted = s.duplicates.reduce((a, g) => a + g.wasted, 0);
+  console.log(yellow(t('cli.dupes', { groups: s.duplicates.length, tokens: num(wasted) })));
+  const unused = s.items.filter((i) => s.unused.includes(i.id));
+  console.log(yellow(t('cli.unused', { count: unused.length, days: s.usageInfo.days, tokens: num(unused.reduce((a, i) => a + i.tokens, 0)) })));
+}
+
+async function cmdDupes(dir, flags, t) {
+  const s = await scanProject(dir, { usage: await scanUsage({ onProgress: progress(t) }) });
+  if (flags.json) return console.log(JSON.stringify(s.duplicates, null, 2));
+  if (!s.duplicates.length) return console.log(t('dup.none'));
+  for (const g of s.duplicates) {
+    const label = g.type === 'exact' ? t('dup.exact') : t('dup.near', { pct: `${Math.round(g.similarity * 100)}%` });
+    console.log(bold(`${yellow(label)}  ~${g.wasted} ${t('common.tokens')}`));
+    for (const o of g.occurrences) console.log(`  ${dim(`${o.display}:${o.line}`)}  ${o.text.trim()}`);
+    console.log();
+  }
+}
+
+async function cmdUnused(dir, flags, t) {
+  const days = Number(flags.days) || 30;
+  const usage = await scanUsage({ onProgress: progress(t) });
+  const s = await scanProject(dir, { usage, days });
+  const list = s.items.filter((i) => s.unused.includes(i.id));
+  if (flags.json) return console.log(JSON.stringify(list.map(({ text, contextText, fullText, ...i }) => i), null, 2));
+  console.log(t('cli.unused', { count: list.length, days, tokens: num(list.reduce((a, i) => a + i.tokens, 0)) }));
+  for (const i of list) {
+    const last = i.usage.last ? i.usage.last.slice(0, 10) : t('common.never');
+    console.log(`  ${padStart(num(i.tokens), 6)}  ${padEnd(i.name, 40)} ${dim(`${t(`scope.${i.scope}`)} · ${last}`)}`);
+  }
+}
+
+export const fmtMs = (ms) => {
+  if (ms == null) return '—';
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const m = Math.floor(ms / 60_000);
+  return m < 60 ? `${m}m${String(Math.round((ms % 60_000) / 1000)).padStart(2, '0')}s` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`;
+};
+const compact = (n) => (n == null ? '—' : Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n));
+const rate = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
+
+async function cmdTodo(dir, flags, t) {
+  const days = Number(flags.days) || 30;
+  const usage = await scanUsage({ onProgress: progress(t) });
+  const s = await scanProject(dir, { usage, days });
+  const diagnoses = diagnoseAgents({ runs: await scanAgentRuns(), items: s.items, projectDir: dir, days });
+  const ignored = await readIgnored(dir);
+  const todos = sortTodos(buildTodos({ scan: s, diagnoses })).filter((x) => flags.all || !ignored.has(x.id));
+  if (flags.json) return console.log(JSON.stringify(todos, null, 2));
+  if (!todos.length) return console.log(t('todo.none'));
+  const levelColor = { cut: c(31), fix: yellow, tune: cyan, warn: yellow };
+  const lw = Math.max(...['cut', 'fix', 'tune', 'warn'].map((l) => width(t(`level.${l}`))));
+  for (const td of todos) {
+    const tokens = td.tokens ? `${td.size ? '' : '−'}${num(td.tokens)}` : '—';
+    const line = `  ${levelColor[td.level](padEnd(t(`level.${td.level}`), lw))}  ${padStart(tokens, 7)}  ${t(`todo.${td.kind}.title`, todoVars(td))}`;
+    console.log(ignored.has(td.id) ? dim(line) : line);
+  }
+}
+
+async function cmdAgents(dir, flags, t) {
+  const runs = await scanAgentRuns();
+  const rep = agentReport(runs, flags.all ? null : dir);
+  if (flags.json) return console.log(JSON.stringify(rep, null, 2));
+  console.log(bold(t('cli.agents', { runs: rep.total, scope: flags.all ? t('agents.scope.all') : dir })));
+  if (!rep.total) return console.log(t('agents.none'));
+  const cols = [
+    ['agents.type', (g) => g.agentType, padEnd],
+    ['agents.runs', (g) => String(g.runs)],
+    ['agents.success', (g) => rate(g.successRate)],
+    ['agents.duration', (g) => `${fmtMs(g.durationP50)} / ${fmtMs(g.durationP90)}`],
+    ['agents.tokens', (g) => compact(g.tokensAvg)],
+    ['agents.peak', (g) => compact(g.peakContextAvg)],
+    ['agents.cache', (g) => rate(g.cacheHitRate)],
+    ['agents.toolCalls', (g) => String(g.toolCallsAvg ?? '—')],
+    ['agents.toolErrors', (g) => rate(g.toolErrorRate)],
+    ['agents.rework', (g) => rate(g.reworkRate)],
+  ];
+  // 判定は定義の場所で数える範囲が変わるので、このリポジトリを見ているときだけ出す
+  if (!flags.all) {
+    const s = await scanProject(dir, { usage: await scanUsage(), days: Number(flags.days) || 30 });
+    const diag = Object.fromEntries(diagnoseAgents({ runs, items: s.items, projectDir: dir }).map((d) => [d.agentType, d]));
+    cols.push(['agents.verdict', (g) => (diag[g.agentType] ? t(`verdict.${diag[g.agentType].level}`) : '')]);
+  }
+  // 列幅は見出しと値の長い方に合わせる
+  const cells = rep.byType.map((g) => cols.map(([, f]) => f(g)));
+  const widths = cols.map(([k], i) => Math.max(width(t(k)), ...cells.map((r) => width(r[i]))));
+  const row = (vals) => vals.map((v, i) => (cols[i][2] || padStart)(v, widths[i])).join('  ');
+  console.log(dim(row(cols.map(([k]) => t(k)))));
+  rep.byType.forEach((g, i) => {
+    const line = row(cells[i]);
+    console.log(g.toolErrorRate >= 0.05 || (g.successRate != null && g.successRate < 0.9) ? yellow(line) : line);
+  });
+}
+
+async function cmdProjects(flags, t) {
+  const list = await listProjects(await scanUsage({ onProgress: progress(t) }), { all: Boolean(flags.all) });
+  if (flags.json) return console.log(JSON.stringify(list, null, 2));
+  if (!list.length) return console.log(t('cli.noProjects'));
+  for (const p of list) console.log(`  ${(p.last || '').slice(0, 10)}  ${padStart(String(p.sessions), 4)}  ${p.exists ? p.display : dim(p.display)}`);
+}
+
+export async function main(argv) {
+  const { _, flags } = parseArgs(argv);
+  const lang = detectLang(flags.lang);
+  const t = translator(lang);
+  if (flags.version) return console.log(pkg.version);
+  if (flags.help) return console.log(`kerf ${pkg.version} — ${t('app.tagline')}\n\n${t('cli.usage')}`);
+
+  // 引数なし、またはディレクトリだけ渡されたら TUI を開く
+  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'tui'];
+  const cmd = known.includes(_[0]) ? _[0] : _.length <= 1 ? 'tui' : _[0];
+  const target = cmd === 'tui' && _[0] !== 'tui' ? _[0] : _[1];
+  const dir = path.resolve(target || process.cwd());
+  switch (cmd) {
+    case 'scan':
+      return cmdScan(dir, flags, t);
+    case 'todo':
+      return cmdTodo(dir, flags, t);
+    case 'dupes':
+      return cmdDupes(dir, flags, t);
+    case 'unused':
+      return cmdUnused(dir, flags, t);
+    case 'projects':
+      return cmdProjects(flags, t);
+    case 'agents':
+      return cmdAgents(dir, flags, t);
+    case 'tui': {
+      if (!process.stdout.isTTY || !process.stdin.isTTY) {
+        console.error(t('cli.needsTty'));
+        process.exitCode = 1;
+        return;
+      }
+      const { runTui } = await import('./tui/index.js');
+      return runTui({ project: dir, t, exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, days: Number(flags.days) || 30, autofix: Boolean(flags.autofix) });
+    }
+    default:
+      console.error(t('cli.unknownCommand', { cmd }));
+      console.error(t('cli.usage'));
+      process.exitCode = 1;
+  }
+}

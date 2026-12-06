@@ -1,0 +1,43 @@
+{
+  "name": "kerf",
+  "version": "0.1.0",
+  "description": "See and trim what Claude Code loads at session start: CLAUDE.md, rules, memory and skill descriptions, per repository.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "claude-md",
+    "skills",
+    "tokens",
+    "context",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "marcwoozie",
+  "type": "module",
+  "bin": {
+    "kerf": "bin/kerf.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "locales",
+    "README.md",
+    "README.ja.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/kerf.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "htm": "^3.1.1",
+    "ink": "^8.0.0",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "ink-testing-library": "^4.0.0"
+  }
+}
