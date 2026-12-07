@@ -29,6 +29,7 @@ export const catColor = {
   skill: theme.blue,
   command: theme.cyan,
   agent: theme.green,
+  builtin: '#6e7681',
 };
 
 export const fmt = (n) => Number(n || 0).toLocaleString('en-US');

@@ -31,7 +31,7 @@
 | `a` | エージェントタブ: このリポジトリ／すべてのリポジトリ |
 | `u` | 変更を戻す |
 | `y` / `n` | 確認画面で書き込む／やめる |
-| `r` / `t` / `?` / `q` | 再スキャン／実測／ヘルプ／終了 |
+| `r` / `?` / `q` | 再スキャン／ヘルプ／終了 |
 
 エディタは `KERF_EDITOR`、`.kerfconfig` の `editor`、`$VISUAL`、`$EDITOR` の順に探し、どれもなければ `vi` を使います。VS Code なら閉じるまで待つよう `code --wait` にしてください。
 
@@ -46,12 +46,16 @@
 | ルール | `.claude/rules/**/*.md` | 起動時。`paths:` があればそのファイルを触ったとき |
 | サブディレクトリのメモリ | サブディレクトリの `CLAUDE.md` | そこを読んだとき |
 | 自動メモリ | `~/.claude/projects/<project>/memory/MEMORY.md`（先頭200行） | 起動時 |
-| スキル | `~/.claude/skills`、`.claude/skills`、有効なプラグイン、claude.ai から同期したもの | 名前と説明文を起動時 |
+| スキル | `~/.claude/skills`、`.claude/skills`、有効なプラグイン、claude.ai から同期したスキルとプラグイン | 名前と説明文を起動時 |
 | コマンド・エージェント | `~/.claude/{commands,agents}`、`.claude/{commands,agents}`、有効なプラグイン | 名前と説明文を起動時 |
 
 使用回数、日ごとの使用量、繰り返している指示、訂正の発言、よく触るディレクトリ、サブエージェントの実行は、`~/.claude/projects/**/*.jsonl` の会話記録から集計します。Claude Code は既定で30日より古い会話を消すので、「使っていない」は残っている期間の中での話です。
 
-トークン数は、文字の種類ごとの経験則で手元で推定します。英数字は約3.6文字で1トークン、日本語などは1文字で約1.1トークンです。正確な数が欲しいときは `ANTHROPIC_API_KEY` を設定し、`npm i -g @anthropic-ai/sdk` を入れてから、TUI で `t` を押すか `kerf scan --exact` を実行します。count_tokens API で数え、結果は `~/.kerf/cache` に保存します。
+トークン数は `claude -p /context` から取ります。Claude Code の中で `/context` を打ったときと同じ数字です。モデルは呼ばないので費用はかからず、数秒で終わります。Claude Code 組み込みのスキルも、変えられない固定分として数えます。CLAUDE.md の見出しごとの内訳は、手元の推定の比率で割り振ります。
+
+`claude` コマンドがないとき、または `--estimate` か設定の `measure = estimate` を指定したときは、文字の種類ごとの経験則で手元で推定します。英数字は約3.6文字で1トークン、日本語などは1文字で約1.1トークンです。推定は15%以上ずれることがあり、claude.ai から同期したスキルではもっと大きくずれます。
+
+kerf は Claude Code の内部のファイルを読んでいて、その形式は更新で変わることがあります。`kerf doctor` で、`/context`・会話記録・サブエージェントの記録を今も読めているか、`/context` に出ているものを kerf がすべて見つけられているかを確かめられます。
 
 ## 改善候補の基準
 
@@ -141,6 +145,7 @@ Claude が書けるのは、対象のファイルと、`.claude/rules/`、`.clau
 editor = nvim
 lang = ja
 days = 30
+measure = claude
 
 [ai]
 model = claude-sonnet-5-5
@@ -161,6 +166,7 @@ peak_context = 150000
 | `editor` | — | `e` で開くエディタ |
 | `lang` | — | 表示言語（`en` / `ja`）。指定がなければ macOS の表示言語、次に `LANG` |
 | `days` | 30 | この日数使っていなければ「使っていない」とする |
+| `measure` | `claude` | `claude`: `claude -p /context` で実測する。`estimate`: 手元の推定だけ |
 | `ai.model` | — | AI で直すときに `claude -p` に渡すモデル。指定がなければ Claude Code の設定のまま |
 | `thresholds.large_memory` | 1500 | これ以上のトークンのメモリを「大きい」とする |
 | `thresholds.habit_sessions` | 3 | 何セッションで繰り返したら「毎回」とするか |
@@ -181,7 +187,6 @@ peak_context = 150000
 | `KERF_HOME` | kerf のキャッシュ・バックアップ・履歴の置き場所（既定 `~/.kerf`） |
 | `KERF_LANG` | 表示言語 |
 | `KERF_EDITOR` | kerf で使うエディタ |
-| `ANTHROPIC_API_KEY` | 実測（count_tokens API）に使う |
 | `NO_COLOR` | 色を付けない |
 
 ## 安全とプライバシー
@@ -190,6 +195,5 @@ peak_context = 150000
 - 変更前のファイルは `~/.kerf/backups/` に、削除したものは `~/.kerf/trash/` に置きます。履歴タブから戻せます。自動修正はまとめて1件として戻せます。
 - プラグインのスキルと claude.ai から同期したスキルは、更新や同期で元に戻るので書き換えません。プラグインごと無効化してください。
 - 無視した改善候補は `~/.kerf/ignore.json` に、変更の履歴は `~/.kerf/history.jsonl` に保存します。
-- 外にデータを送るのは次の2つを使ったときだけです。それ以外の集計はすべて手元で行います。
-  - 実測: 数える対象のテキストを Anthropic API に送ります。
+- 外にデータを送るのは、AI で直す機能を使ったときだけです。`claude -p /context` での実測は手元で動き、モデルを呼びません。
   - AI で直す: 対象のファイルと根拠（あなたの発言の抜粋を含む）を、`claude -p` を通じて Anthropic に送ります。扱いはふだんの Claude Code の利用と同じです。

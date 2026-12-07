@@ -13,6 +13,7 @@ import { resolveLang, availableLocales, loadLocale } from '../src/i18n.js';
 import { scanAgentRuns, agentReport, markRework } from '../src/agents.js';
 import { judge, diagnoseAgents, limitsFrom } from '../src/tuning.js';
 import { parseConfig, loadConfig } from '../src/config.js';
+import { parseContext, parseTokens } from '../src/context.js';
 import { buildTodos, sortTodos } from '../src/todo.js';
 import { findHabits, commandName } from '../src/habits.js';
 import { findStale } from '../src/stale.js';
@@ -42,6 +43,15 @@ test('discovers memory files, imports, rules and auto memory', async () => {
   assert.ok(s.summary.startup > 0);
 });
 
+test('discovers plugins synced from claude.ai as read-only', async () => {
+  const s = await scanProject(fx.project);
+  const jobs = s.items.find((i) => i.name === 'dbx:jobs');
+  assert.ok(jobs, 'synced plugin skill');
+  assert.equal(jobs.readOnly, true);
+  assert.equal(jobs.scope, 'claude.ai');
+  assert.ok(s.items.find((i) => i.kind === 'command' && i.name === 'dbx:setup'));
+});
+
 test('discovers skills, commands and plugin skills with usage', async () => {
   const s = await scanProject(fx.project);
   const pdf = byName(s, 'skill', 'pdf-tool');
@@ -53,7 +63,7 @@ test('discovers skills, commands and plugin skills with usage', async () => {
   assert.equal(charts.readOnly, true);
   assert.equal(charts.usage.count, 1);
   const unusedNames = s.unused.map((id) => s.items.find((i) => i.id === id).name);
-  assert.deepEqual(unusedNames, ['old-thing']);
+  assert.deepEqual(unusedNames.sort(), ['dbx:jobs', 'dbx:setup', 'old-thing']);
 });
 
 test('finds exact and near duplicate lines across files', async () => {
@@ -285,6 +295,7 @@ test('AI fixes: prompt with evidence, parse the answer, only allowed paths', asy
     '<file path=".claude/rules/testing.md">\n---\npaths:\n  - "test/**"\n---\n\nRun tests.\n</file>',
   ].join('\n');
   await fs.writeFile(bin, `#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on('end',()=>console.log(JSON.stringify({result:${JSON.stringify(answer)},total_cost_usd:0.01})));\n`, { mode: 0o755 });
+  const prevBin = process.env.KERF_CLAUDE_BIN;
   process.env.KERF_CLAUDE_BIN = bin;
   try {
     const res = await runClaude(req.prompt);
@@ -302,7 +313,7 @@ test('AI fixes: prompt with evidence, parse the answer, only allowed paths', asy
     assert.throws(() => toOps(s, req, '<file path="../outside.md">x</file>'), /AI_BAD_PATH/);
     assert.throws(() => toOps(s, req, 'no files here'), /AI_BAD_OUTPUT/);
   } finally {
-    delete process.env.KERF_CLAUDE_BIN;
+    process.env.KERF_CLAUDE_BIN = prevBin;
   }
 });
 
@@ -333,5 +344,71 @@ test('.kerfconfig: user and project files, project wins, thresholds take effect'
   } finally {
     await fs.rm(path.join(fx.home, '.kerfconfig'));
     await fs.rm(path.join(fx.project, '.kerfconfig'));
+  }
+});
+
+test('measured by Claude Code: /context tables replace the estimates', async () => {
+  assert.equal(parseTokens('3.1k'), 3100);
+  assert.equal(parseTokens('~120'), 120);
+  assert.equal(parseTokens('< 20'), 10);
+  assert.equal(parseTokens('288'), 288);
+
+  const s0 = await scanProject(fx.project);
+  const memory = s0.items.find((i) => i.path === path.join(fx.project, 'CLAUDE.md'));
+  const md = [
+    '## Context Usage',
+    '### Estimated usage by category',
+    '| Category | Tokens | Percentage |',
+    '|---|---|---|',
+    '| Skills | 1.2k | 0.1% |',
+    '### Memory Files',
+    '| Type | Path | Tokens |',
+    '|------|------|--------|',
+    `| Project | ${memory.path} | 1.5k |`,
+    '### Skills',
+    '| Skill | Source | Tokens |',
+    '|-------|--------|--------|',
+    '| pdf-tool | User | ~40 |',
+    '| dataviz | Built-in | ~480 |',
+    '| code-review | Built-in | ~330 |',
+  ].join('\n');
+  const ctx = parseContext(md);
+  assert.equal(ctx.memory.get(memory.path), 1500);
+  assert.equal(ctx.categories.Skills, 1200);
+
+  // 偽の claude で /context を返し、スキャンに反映されることを確かめる
+  const bin = path.join(fx.home, 'fake-context.mjs');
+  await fs.writeFile(bin, `#!/usr/bin/env node\nconsole.log(JSON.stringify({ is_error: false, result: ${JSON.stringify(md)} }));\n`, { mode: 0o755 });
+  const prev = process.env.KERF_CLAUDE_BIN;
+  process.env.KERF_CLAUDE_BIN = bin;
+  try {
+    const s = await scanProject(fx.project);
+    assert.equal(s.measured, true);
+    const m = s.items.find((i) => i.id === memory.id);
+    assert.equal(m.tokens, 1500);
+    assert.equal(m.measured, true);
+    assert.equal(s.items.find((i) => i.name === 'pdf-tool').tokens, 40);
+    assert.equal(s.summary.byCategory.builtin.startup, 810, 'built-in skills count toward the total');
+    assert.equal(s.summary.byCategory.builtin.count, 2);
+    // --estimate なら claude を呼ばない
+    assert.equal((await scanProject(fx.project, { measure: 'estimate' })).measured, false);
+  } finally {
+    process.env.KERF_CLAUDE_BIN = prev;
+  }
+  assert.equal(s0.measured, false, 'falls back to estimates when claude is missing');
+});
+
+test('a skill written recently is not reported as unused', async () => {
+  const dir = path.join(fx.claude, 'skills', 'brand-new');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'SKILL.md'), '---\nname: brand-new\ndescription: Just written today.\n---\nBody.\n');
+  try {
+    const s = await scanProject(fx.project);
+    const it = s.items.find((i) => i.name === 'brand-new');
+    assert.ok(it.created);
+    assert.ok(!s.unused.includes(it.id));
+    assert.ok(s.unused.includes(s.items.find((i) => i.name === 'old-thing').id), 'old unused skills are still reported');
+  } finally {
+    await fs.rm(dir, { recursive: true });
   }
 });

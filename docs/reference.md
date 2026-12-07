@@ -31,7 +31,7 @@
 | `a` | Agents tab: this repository or all repositories |
 | `u` | undo a change |
 | `y` / `n` | write / cancel on the review screen |
-| `r` / `t` / `?` / `q` | rescan / exact count / help / quit |
+| `r` / `?` / `q` | rescan / help / quit |
 
 The editor is `KERF_EDITOR`, then `editor` in `.kerfconfig`, then `$VISUAL`, then `$EDITOR`, then `vi`. For VS Code, use `code --wait` so kerf knows when you're done.
 
@@ -46,12 +46,16 @@ The editor is `KERF_EDITOR`, then `editor` in `.kerfconfig`, then `$VISUAL`, the
 | Rules | `.claude/rules/**/*.md` | at startup, or when a matching file is touched if `paths:` is set |
 | Nested memory | `CLAUDE.md` in subdirectories | when Claude reads that directory |
 | Auto memory | `~/.claude/projects/<project>/memory/MEMORY.md` (first 200 lines) | at startup |
-| Skills | `~/.claude/skills`, `.claude/skills`, enabled plugins, skills synced from claude.ai | name and description at startup |
+| Skills | `~/.claude/skills`, `.claude/skills`, enabled plugins, skills and plugins synced from claude.ai | name and description at startup |
 | Commands, agents | `~/.claude/{commands,agents}`, `.claude/{commands,agents}`, enabled plugins | name and description at startup |
 
 Use counts, daily usage, repeated instructions, corrections, the directories you work in and subagent runs all come from the transcripts in `~/.claude/projects/**/*.jsonl`. Claude Code deletes sessions older than 30 days by default, so "unused" means unused in whatever history is still there.
 
-Token counts are estimated locally from character classes: about 3.6 characters per token for ASCII, about 1.1 tokens per CJK character. For exact numbers, set `ANTHROPIC_API_KEY`, run `npm i -g @anthropic-ai/sdk`, then press `t` in the TUI or run `kerf scan --exact`. kerf uses the count_tokens API and caches the results in `~/.kerf/cache`.
+Token counts come from `claude -p /context`, the same numbers `/context` shows inside Claude Code. It doesn't call a model, so it's free and takes a few seconds. Claude Code's built-in skills are counted too, as a fixed amount you can't change. Per-heading sizes inside CLAUDE.md are split in proportion to an offline estimate.
+
+Without the `claude` command, or with `--estimate` / `measure = estimate`, kerf estimates offline from character classes: about 3.6 characters per token for ASCII, about 1.1 tokens per CJK character. The estimate can be off by 15% or more, and much more for skills synced from claude.ai.
+
+kerf reads Claude Code's internal files, which can change between releases. Run `kerf doctor` to check that `/context`, transcripts and subagent records are still readable, and that kerf finds everything `/context` lists.
 
 ## How suggestions are chosen
 
@@ -141,6 +145,7 @@ Settings live in `.kerfconfig`. `~/.kerfconfig` applies everywhere; a `.kerfconf
 editor = nvim
 lang = en
 days = 30
+measure = claude
 
 [ai]
 model = claude-sonnet-5-5
@@ -161,6 +166,7 @@ peak_context = 150000
 | `editor` | — | editor opened by `e` |
 | `lang` | — | UI language (`en` / `ja`). Defaults to the macOS display language, then `LANG` |
 | `days` | 30 | a skill unused for this many days counts as unused |
+| `measure` | `claude` | `claude`: take token counts from `claude -p /context`; `estimate`: offline estimates only |
 | `ai.model` | — | model passed to `claude -p` for Fix with AI. Defaults to your Claude Code setting |
 | `thresholds.large_memory` | 1500 | memory files with at least this many tokens count as large |
 | `thresholds.habit_sessions` | 3 | sessions an instruction must repeat in to count |
@@ -181,7 +187,6 @@ Command-line flags win, then environment variables, then the repository's `.kerf
 | `KERF_HOME` | where kerf keeps its cache, backups and history (default `~/.kerf`) |
 | `KERF_LANG` | UI language |
 | `KERF_EDITOR` | editor for kerf |
-| `ANTHROPIC_API_KEY` | used for exact counts (count_tokens API) |
 | `NO_COLOR` | turn off colors |
 
 ## Safety and privacy
@@ -190,6 +195,5 @@ Command-line flags win, then environment variables, then the repository's `.kerf
 - Old versions go to `~/.kerf/backups/` and trashed files to `~/.kerf/trash/`. Restore either from the History tab; an auto-fix batch is undone as one change.
 - Plugin skills and skills synced from claude.ai are read-only, since an update or sync would put them back. Disable the plugin instead.
 - Ignored suggestions are stored in `~/.kerf/ignore.json`, and the change history in `~/.kerf/history.jsonl`.
-- kerf sends data out only when you use one of these. Everything else runs locally.
-  - Exact counting: the text being counted goes to the Anthropic API.
+- kerf sends data out only for Fix with AI. Measuring with `claude -p /context` runs locally and doesn't call a model.
   - Fix with AI: the target file and the evidence, including excerpts of your messages, go to Anthropic through `claude -p`. This is the same as any other Claude Code use.

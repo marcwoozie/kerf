@@ -7,6 +7,7 @@ import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from 'rea
 import { useApp, useInput, useWindowSize, useAnimation } from 'ink';
 import { html, Box, Text, theme, catColor, fmt, compact, rate, day, fmtMs, Bar, StackBar, Spinner, Hint, hintWidth, Panel, Cell, Row, windowed, ScrollInfo } from './ui.js';
 import { scanProject } from '../scan.js';
+import { claudeContext } from '../context.js';
 import { scanUsage } from '../usage.js';
 import { scanAgentRuns, agentReport } from '../agents.js';
 import { diagnoseAgents } from '../tuning.js';
@@ -29,14 +30,13 @@ const LEVEL_COLOR = { cut: theme.red, fix: theme.yellow, tune: theme.blue, warn:
 const actionLabel = (a) =>
   !a ? null : a.op?.type === 'trash' ? 'keys.trash' : a.op?.type === 'togglePlugin' ? 'keys.disablePlugin' : a.write ? (a.write.create ? 'keys.createCommand' : 'keys.append') : 'keys.edit';
 
-export function App({ project, t, exact: exactInit = false, model, days = 30, exactAvailable, autofix = false, config = {} }) {
+export function App({ project, t, days = 30, autofix = false, config = {} }) {
   const thresholds = config.thresholds || {};
   const { exit, suspendTerminal } = useApp();
   const { columns, rows } = useWindowSize();
 
   const [data, setData] = useState(null);
   const [progress, setProgress] = useState(null);
-  const [exact, setExact] = useState(exactInit);
   const [tab, setTab] = useState('overview');
   const [cursor, setCursor] = useState({});
   const [overlay, setOverlay] = useState(null);
@@ -67,12 +67,15 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
 
   // ---- データ読み込み ----
   const load = useCallback(
-    async ({ refresh = false, exactCount = exact } = {}) => {
+    async ({ refresh = false } = {}) => {
       setBusy(true);
       try {
+        // Claude Code の実測（claude -p /context、数秒）は会話記録の読み込みと並べて取る
+        const how = config.measure === 'estimate' ? 'estimate' : 'claude';
+        const contextP = how === 'claude' ? claudeContext(project) : Promise.resolve(null);
         if (refresh || !usageRef.current) usageRef.current = await scanUsage({ onProgress: (done, total) => setProgress({ done, total }) });
         setProgress(null);
-        const scan = await scanProject(project, { exact: exactCount, model, usage: usageRef.current, days, thresholds });
+        const scan = await scanProject(project, { usage: usageRef.current, days, thresholds, measure: how, context: await contextP });
         if (refresh || !runsRef.current) runsRef.current = await scanAgentRuns();
         const history = await readHistory();
         setIgnored(await readIgnored(project));
@@ -80,17 +83,12 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
         setDupChecks(defaultDupChecks(scan));
         return scan;
       } catch (e) {
-        if (exactCount) {
-          setExact(false);
-          sayError(e);
-          return load({ exactCount: false });
-        }
         sayError(e);
       } finally {
         setBusy(false);
       }
     },
-    [project, model, days, exact, sayError],
+    [project, days, sayError],
   );
 
   useEffect(() => {
@@ -341,11 +339,6 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
     if (input >= '1' && input <= String(TABS.length)) return setTab(TABS[Number(input) - 1]);
     if (input === '?') return setOverlay({ kind: 'help', scroll: 0 });
     if (input === 'r') return load({ refresh: true }).then(() => say(t('toast.rescanned')));
-    if (input === 't') {
-      if (!exactAvailable) return say(t('header.exactUnavailable'), 'error');
-      setExact(!exact);
-      return load({ exactCount: !exact });
-    }
     tabKey(input, key);
   });
 
@@ -502,7 +495,7 @@ export function App({ project, t, exact: exactInit = false, model, days = 30, ex
     />`;
 
   return html`<${Box} flexDirection="column" width=${columns} height=${rows}>
-    <${Header} project=${project} scan=${scan} exact=${exact} busy=${busy} t=${t} />
+    <${Header} project=${project} scan=${scan} busy=${busy} t=${t} />
     <${Tabs} tab=${tab} counts=${counts} t=${t} />
     ${body}
     <${Footer} t=${t} tab=${tab} overlay=${overlay} toast=${toast} typing=${typing} item=${item} width=${columns} aiOk=${Boolean(item?.todo && scan && aiCapable(item.todo, scan))} />
@@ -574,7 +567,7 @@ function buildLists({ scan, history, report, diagnoses, todos, ignored, skillFil
 
 // ---- 枠 ----
 
-function Header({ project, scan, exact, busy, t }) {
+function Header({ project, scan, busy, t }) {
   const disp = tildify(project);
   const i = disp.lastIndexOf('/');
   return html`<${Box} paddingX=${1} justifyContent="space-between">
@@ -585,7 +578,7 @@ function Header({ project, scan, exact, busy, t }) {
     <${Box}>
       ${busy && html`<${Box} marginRight=${1}><${Spinner} /></${Box}>`}
       ${scan &&
-      html`<${Text}><${Text} bold>${fmt(scan.summary.startup)}</${Text}><${Text} color=${theme.dim}> ${t('common.tokens')} · ${exact ? t('common.exact') : t('common.estimate')}</${Text}></${Text}>`}
+      html`<${Text}><${Text} bold>${fmt(scan.summary.startup)}</${Text}><${Text} color=${theme.dim}> ${t('common.tokens')} · ${scan.measured ? t('common.measured') : t('common.estimate')}</${Text}></${Text}>`}
     </${Box}>
   </${Box}>`;
 }
@@ -1037,7 +1030,8 @@ function memoryDetail(i, t) {
 // 見出しごとのトークン内訳。重い上位3つを強調し、どこを削ればよいかを示す
 // byWeight なら重い順、そうでなければファイル内の順（多すぎるときは重いものだけ残す）
 function Sections({ item, t, limit, byWeight, first }) {
-  const all = splitSections(item.contextText);
+  // 実測が取れたファイルは、推定の比率で実測値を見出しに割り振る
+  const all = splitSections(item.contextText).map((x) => ({ ...x, tokens: Math.round(x.tokens * (item.scale || 1)) }));
   const heavy = [...all].sort((a, b) => b.tokens - a.tokens);
   const top = new Set(heavy.slice(0, 3));
   const keep = new Set(heavy.slice(0, limit));
@@ -1306,7 +1300,6 @@ function Overlay({ o, t, height, width }) {
     ['a', 'keys.scope'],
     ['u', 'keys.undo'],
     ['r', 'keys.rescan'],
-    ['t', 'keys.exact'],
     ['q', 'keys.quit'],
   ];
   const terms = ['startup', 'conditional', 'lazy', 'hide', 'trash', 'estimate', 'usage', 'cut', 'startupLoad', 'compactions', 'tokRun', 'rework', 'startCost', 'err', 'editor'];

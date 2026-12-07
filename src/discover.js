@@ -322,4 +322,21 @@ async function discoverSkills(ctx, plugins) {
     // 無効なプラグインの中身は読み込まれない
     if (!p.enabled) for (const it of ctx.items.slice(before)) it.load = 'off';
   }
+
+  // claude.ai から同期されるプラグイン（~/.claude/plugins/synced/<組織>/<プラグイン>/）。
+  // installed_plugins.json には載らず、ローカルで変えても同期で戻るので読み取り専用扱い
+  for (const bucket of await listDir(path.join(ch, 'plugins', 'synced'))) {
+    if (!bucket.isDirectory() || bucket.name.startsWith('.')) continue;
+    const bdir = path.join(ch, 'plugins', 'synced', bucket.name);
+    for (const ent of await listDir(bdir)) {
+      if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+      const root = path.join(bdir, ent.name);
+      const manifest = await readJson(path.join(root, '.claude-plugin', 'plugin.json'));
+      if (!manifest?.name) continue;
+      const props = { scope: 'claude.ai', prefix: manifest.name, readOnly: true };
+      await addSkillDir(ctx, path.join(root, 'skills'), props);
+      await addMdEntries(ctx, path.join(root, 'commands'), 'command', props);
+      await addMdEntries(ctx, path.join(root, 'agents'), 'agent', props);
+    }
+  }
 }

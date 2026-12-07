@@ -1,19 +1,18 @@
 import { estimateTokens } from './tokens.js';
 import { shortId } from './fsutil.js';
 
-export const CATEGORIES = ['memory', 'import', 'rule', 'automemory', 'skill', 'command', 'agent'];
+export const CATEGORIES = ['memory', 'import', 'rule', 'automemory', 'skill', 'command', 'agent', 'builtin'];
 
-// 各項目のトークン数を付ける。counter を渡せば正確な値（API）、無ければ推定
-export async function measure(items, counter) {
+// 各項目に推定のトークン数を付ける。Claude Code の実測が取れたら、あとで context.js が上書きする
+export function measure(items) {
   for (const it of items) {
-    it.tokens = counter ? await counter.count(it.contextText) : estimateTokens(it.contextText);
-    if (it.fullText !== undefined) it.fullTokens = counter ? await counter.count(it.fullText) : estimateTokens(it.fullText);
-    it.exact = Boolean(counter);
+    it.tokens = estimateTokens(it.contextText);
+    if (it.fullText !== undefined) it.fullTokens = estimateTokens(it.fullText);
   }
-  await counter?.flush();
 }
 
-export function summarize(items) {
+// builtIn は Claude Code 組み込みのスキルの合計。kerf からは変えられないが、起動時の量には入る
+export function summarize(items, { builtIn = 0, builtInCount = 0 } = {}) {
   const byCategory = Object.fromEntries(CATEGORIES.map((c) => [c, { startup: 0, conditional: 0, lazy: 0, off: 0, count: 0 }]));
   let startup = 0;
   for (const it of items) {
@@ -22,7 +21,9 @@ export function summarize(items) {
     c.count++;
     if (it.load === 'startup') startup += it.tokens;
   }
-  return { startup, byCategory };
+  byCategory.builtin.startup = builtIn;
+  byCategory.builtin.count = builtInCount;
+  return { startup: startup + builtIn, byCategory };
 }
 
 // ---- 重複検出 ------------------------------------------------------------
@@ -169,6 +170,8 @@ export function findUnused(items, { days = 30, now = Date.now() } = {}) {
   return items
     .filter((it) => it.group === 'skills' && it.load === 'startup' && it.usage)
     .filter((it) => !it.usage.last || it.usage.last < cutoff)
+    // この期間に作った（書き換えた）ものは、まだ使われていなくても当然なので除く
+    .filter((it) => !it.created || it.created < cutoff)
     .sort((a, b) => b.tokens - a.tokens);
 }
 

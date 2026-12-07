@@ -114,7 +114,9 @@ export function buildTodos({ scan, diagnoses = [] }) {
       const same = skillsByName.get(name);
       if (same) {
         // 同じ名前のスキルやコマンドがあるのに使われていないなら、説明文が頼み方と合っていない
-        if ((same.usage?.count || 0) < h.sessions / 3)
+        // 説明文を直した直後（期間内に作り直した）なら、まだ判断しない
+        const fresh = same.created && Date.now() - Date.parse(same.created) < (scan.usageInfo?.days ?? 30) * 86400_000;
+        if (!fresh && (same.usage?.count || 0) < h.sessions / 3)
           todos.push({ id: `habit:${h.key}`, kind: 'habitSkillIdle', level: 'fix', tokens: null, vars: { ...vars, name: same.name }, examples: h.examples, target: { tab: 'skills', key: same.id }, action: editAction(same) });
         continue;
       }

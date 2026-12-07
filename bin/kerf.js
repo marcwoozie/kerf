@@ -12,6 +12,6 @@ if (major < 22) {
 
 const { main } = await import('../src/cli.js');
 main(process.argv.slice(2)).catch((e) => {
-  console.error(e?.message === 'SDK_MISSING' ? 'kerf: --exact needs @anthropic-ai/sdk (npm i -g @anthropic-ai/sdk)' : e);
+  console.error(e);
   process.exitCode = 1;
 });

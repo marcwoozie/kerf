@@ -19,6 +19,7 @@ export const DEFAULTS = {
   editor: null,
   lang: null,
   days: 30,
+  measure: 'claude',
   ai: { model: null },
   thresholds: {
     large_memory: 1500, // これ以上のトークンの CLAUDE.md などを「大きい」とする
@@ -107,6 +108,7 @@ export const TEMPLATE = `# kerf の設定。~/.kerfconfig はすべてのリポ�
 # editor = nvim        # e で開くエディタ（既定: $KERF_EDITOR、$VISUAL、$EDITOR、vi の順）
 # lang = ja            # 表示言語 en / ja
 # days = 30            # この日数使っていなければ「未使用」
+# measure = claude     # claude: Claude Code の /context で実測する / estimate: 手元の推定だけ（速い）
 
 [ai]
 # model = claude-sonnet-5-5   # AI で直すときに claude -p に渡すモデル（既定: Claude Code の設定のまま）

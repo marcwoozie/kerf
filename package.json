@@ -13,6 +13,14 @@
   ],
   "license": "MIT",
   "author": "marcwoozie",
+  "homepage": "https://github.com/marcwoozie/kerf#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/marcwoozie/kerf.git"
+  },
+  "bugs": {
+    "url": "https://github.com/marcwoozie/kerf/issues"
+  },
   "type": "module",
   "bin": {
     "kerf": "bin/kerf.js"

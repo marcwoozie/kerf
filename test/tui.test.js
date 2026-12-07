@@ -39,7 +39,7 @@ test('every translation key used in the source exists in en.json', async () => {
 
 test('TUI renders, navigates and reviews a trash before writing', async () => {
   const t = translator('en');
-  const ui = render(html`<${App} project=${fx.project} t=${t} exactAvailable=${false} />`);
+  const ui = render(html`<${App} project=${fx.project} t=${t} />`);
   assert.ok(await until(() => ui.lastFrame().includes('Startup context')), ui.lastFrame());
   assert.match(ui.lastFrame(), /Suggestions/);
   assert.match(ui.lastFrame(), /old-thing unused for 30 days/);
@@ -95,7 +95,7 @@ test('TUI renders, navigates and reviews a trash before writing', async () => {
 });
 
 test('TUI shows Japanese labels', async () => {
-  const ui = render(html`<${App} project=${fx.project} t=${translator('ja')} exactAvailable=${false} />`);
+  const ui = render(html`<${App} project=${fx.project} t=${translator('ja')} />`);
   assert.ok(await until(() => ui.lastFrame().includes('起動時コンテキスト')), ui.lastFrame());
   ui.unmount();
 });
@@ -104,7 +104,7 @@ test('autofix: pick fixes, apply them together, compare and undo all', async () 
   const t = translator('en');
   const skill = path.join(fx.claude, 'skills', 'old-thing', 'SKILL.md');
   const before = await fs.readFile(skill, 'utf8');
-  const ui = render(html`<${App} project=${fx.project} t=${t} exactAvailable=${false} autofix />`);
+  const ui = render(html`<${App} project=${fx.project} t=${t} autofix />`);
   assert.ok(await until(() => ui.lastFrame().includes('Auto-fix')), ui.lastFrame());
   assert.match(ui.lastFrame(), /\[✓\][^\n]*hide skill[^\n]*old-thing/);
   assert.match(ui.lastFrame(), /After/);

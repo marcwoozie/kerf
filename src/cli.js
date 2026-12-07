@@ -8,7 +8,7 @@ import { scanAgentRuns, agentReport } from './agents.js';
 import { CATEGORIES } from './analyze.js';
 import { diagnoseAgents } from './tuning.js';
 import { buildTodos, sortTodos, readIgnored, todoVars } from './todo.js';
-import { DEFAULT_MODEL } from './tokens.js';
+import { runDoctor } from './doctor.js';
 import { loadConfig, flatten, userConfigPath, projectConfigPath, TEMPLATE } from './config.js';
 import { tildify } from './paths.js';
 
@@ -23,7 +23,7 @@ export function parseArgs(argv) {
     else if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) args.flags[k] = v;
-      else if (['lang', 'days', 'model'].includes(k)) args.flags[k] = argv[++i];
+      else if (['lang', 'days'].includes(k)) args.flags[k] = argv[++i];
       else args.flags[k] = true;
     } else args._.push(a);
   }
@@ -58,14 +58,14 @@ function progress(t) {
 
 async function cmdScan(dir, flags, t) {
   const usage = await scanUsage({ onProgress: progress(t) });
-  const s = await scanProject(dir, { exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, usage, days: Number(flags.days) || 30, thresholds: flags.config.thresholds });
+  const s = await scanProject(dir, { usage, days: Number(flags.days) || 30, thresholds: flags.config.thresholds, measure: flags.measure });
   if (flags.json) {
     const { items, ...rest } = s;
     console.log(JSON.stringify({ ...rest, items: items.map(({ text, contextText, fullText, ...i }) => i) }, null, 2));
     return;
   }
   console.log(bold(t('cli.project', { dir: s.project.display })));
-  console.log(t('cli.total', { tokens: bold(cyan(num(s.summary.startup))), kind: s.exact ? t('common.exact') : t('common.estimate') }));
+  console.log(t('cli.total', { tokens: bold(cyan(num(s.summary.startup))), kind: s.measured ? t('common.measured') : t('common.estimate') }));
   console.log();
   console.log(bold(t('cli.byCategory')));
   const max = Math.max(...CATEGORIES.map((k) => s.summary.byCategory[k].startup));
@@ -88,7 +88,7 @@ async function cmdScan(dir, flags, t) {
 }
 
 async function cmdDupes(dir, flags, t) {
-  const s = await scanProject(dir, { usage: await scanUsage({ onProgress: progress(t) }) });
+  const s = await scanProject(dir, { usage: await scanUsage({ onProgress: progress(t) }), measure: flags.measure });
   if (flags.json) return console.log(JSON.stringify(s.duplicates, null, 2));
   if (!s.duplicates.length) return console.log(t('dup.none'));
   for (const g of s.duplicates) {
@@ -102,7 +102,7 @@ async function cmdDupes(dir, flags, t) {
 async function cmdUnused(dir, flags, t) {
   const days = Number(flags.days) || 30;
   const usage = await scanUsage({ onProgress: progress(t) });
-  const s = await scanProject(dir, { usage, days });
+  const s = await scanProject(dir, { usage, days, measure: flags.measure });
   const list = s.items.filter((i) => s.unused.includes(i.id));
   if (flags.json) return console.log(JSON.stringify(list.map(({ text, contextText, fullText, ...i }) => i), null, 2));
   console.log(t('cli.unused', { count: list.length, days, tokens: num(list.reduce((a, i) => a + i.tokens, 0)) }));
@@ -124,7 +124,7 @@ const rate = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
 async function cmdTodo(dir, flags, t) {
   const days = Number(flags.days) || 30;
   const usage = await scanUsage({ onProgress: progress(t) });
-  const s = await scanProject(dir, { usage, days, thresholds: flags.config.thresholds });
+  const s = await scanProject(dir, { usage, days, thresholds: flags.config.thresholds, measure: flags.measure });
   const diagnoses = diagnoseAgents({ runs: await scanAgentRuns(), items: s.items, projectDir: dir, days, thresholds: flags.config.thresholds });
   const ignored = await readIgnored(dir);
   const todos = sortTodos(buildTodos({ scan: s, diagnoses })).filter((x) => flags.all || !ignored.has(x.id));
@@ -159,7 +159,7 @@ async function cmdAgents(dir, flags, t) {
   ];
   // 判定は定義の場所で数える範囲が変わるので、このリポジトリを見ているときだけ出す
   if (!flags.all) {
-    const s = await scanProject(dir, { usage: await scanUsage(), days: Number(flags.days) || 30, thresholds: flags.config.thresholds });
+    const s = await scanProject(dir, { usage: await scanUsage(), days: Number(flags.days) || 30, thresholds: flags.config.thresholds, measure: flags.measure });
     const diag = Object.fromEntries(diagnoseAgents({ runs, items: s.items, projectDir: dir, thresholds: flags.config.thresholds }).map((d) => [d.agentType, d]));
     cols.push(['agents.verdict', (g) => (diag[g.agentType] ? t(`verdict.${diag[g.agentType].level}`) : '')]);
   }
@@ -179,6 +179,17 @@ async function cmdProjects(flags, t) {
   if (flags.json) return console.log(JSON.stringify(list, null, 2));
   if (!list.length) return console.log(t('cli.noProjects'));
   for (const p of list) console.log(`  ${(p.last || '').slice(0, 10)}  ${padStart(String(p.sessions), 4)}  ${p.exists ? p.display : dim(p.display)}`);
+}
+
+// Claude Code の形式が変わっていないか確かめる
+async function cmdDoctor(dir, flags, t) {
+  const checks = await runDoctor(dir);
+  if (flags.json) return console.log(JSON.stringify(checks, null, 2));
+  const mark = { ok: c(32)('✓'), warn: yellow('!'), fail: c(31)('✗') };
+  for (const ch of checks) console.log(`  ${mark[ch.level]} ${t(`doctor.${ch.id}.${ch.level === 'ok' ? 'ok' : 'bad'}`, ch.vars)}`);
+  const bad = checks.filter((x) => x.level !== 'ok').length;
+  console.log(`\n${bad ? yellow(t('doctor.summaryBad', { n: bad })) : t('doctor.summaryOk')}`);
+  if (checks.some((x) => x.level === 'fail')) process.exitCode = 1;
 }
 
 // 設定の確認（kerf config）と、ひな形の作成（kerf config init [--project]）
@@ -208,7 +219,7 @@ export async function main(argv) {
   const { _, flags } = parseArgs(argv);
 
   // 引数なし、またはディレクトリだけ渡されたら TUI を開く
-  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'config', 'tui'];
+  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'config', 'doctor', 'tui'];
   const cmd = known.includes(_[0]) ? _[0] : _.length <= 1 ? 'tui' : _[0];
   const sub = cmd === 'config' && _[1] === 'init' ? 'init' : null;
   const target = cmd === 'tui' && _[0] !== 'tui' ? _[0] : sub ? _[2] : _[1];
@@ -218,12 +229,16 @@ export async function main(argv) {
   const config = loadConfig(dir);
   flags.config = config;
   if (flags.days == null && config.days) flags.days = config.days;
+  // --estimate で実測をやめる。設定の measure = estimate でも同じ
+  flags.measure = flags.estimate || config.measure === 'estimate' ? 'estimate' : 'claude';
   const t = translator(detectLang(flags.lang, config.lang));
   if (flags.version) return console.log(pkg.version);
   if (flags.help) return console.log(`kerf ${pkg.version} — ${t('app.tagline')}\n\n${t('cli.usage')}`);
   switch (cmd) {
     case 'config':
       return cmdConfig(dir, sub, flags, t);
+    case 'doctor':
+      return cmdDoctor(dir, flags, t);
     case 'scan':
       return cmdScan(dir, flags, t);
     case 'todo':
@@ -243,7 +258,7 @@ export async function main(argv) {
         return;
       }
       const { runTui } = await import('./tui/index.js');
-      return runTui({ project: dir, t, exact: Boolean(flags.exact), model: flags.model || DEFAULT_MODEL, days: Number(flags.days) || 30, autofix: Boolean(flags.autofix), config });
+      return runTui({ project: dir, t, days: Number(flags.days) || 30, autofix: Boolean(flags.autofix), config: { ...config, measure: flags.measure } });
     }
     default:
       console.error(t('cli.unknownCommand', { cmd }));

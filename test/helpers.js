@@ -36,6 +36,11 @@ export async function makeFixture() {
     path.join(claude, 'plugins', 'installed_plugins.json'),
     JSON.stringify({ version: 2, plugins: { 'toolkit@mkt': [{ scope: 'user', installPath: pluginPath, version: '1.0.0' }] } }),
   );
+  // claude.ai から同期されるプラグイン
+  const synced = path.join(claude, 'plugins', 'synced', 'org_1', 'plug_1');
+  await w(path.join(synced, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'dbx', version: '1.0.0' }));
+  await w(path.join(synced, 'skills', 'jobs', 'SKILL.md'), '---\nname: jobs\ndescription: Run data jobs.\n---\n');
+  await w(path.join(synced, 'commands', 'setup.md'), '---\ndescription: Set up the CLI\n---\n');
   await w(path.join(claude, 'settings.json'), JSON.stringify({ enabledPlugins: { 'toolkit@mkt': true } }, null, 2) + '\n');
 
   const slug = project.replace(/[^a-zA-Z0-9]/g, '-');
@@ -73,9 +78,16 @@ export async function makeFixture() {
   await w(path.join(subDir, 'agent-a1.jsonl'), sub.map((l) => JSON.stringify(l)).join('\n') + '\n');
   await w(path.join(subDir, 'agent-a1.meta.json'), JSON.stringify({ agentType: 'reviewer', isBuiltIn: false, description: 'Review the diff', toolUseId: 'toolu_A', finished: true }));
 
+  // スキルは前から置いてあったことにする（作ったばかりのものは未使用と判定しないため）
+  const old = new Date(Date.now() - 90 * 86400_000);
+  for (const f of [path.join(claude, 'skills', 'pdf-tool', 'SKILL.md'), path.join(claude, 'skills', 'old-thing', 'SKILL.md'), path.join(project, '.claude', 'skills', 'deploy', 'SKILL.md'), path.join(project, '.claude', 'commands', 'review.md')])
+    await fs.utimes(f, old, old);
+
   process.env.CLAUDE_CONFIG_DIR = claude;
   process.env.KERF_HOME = path.join(root, 'kerf');
   process.env.KERF_HOME_DIR = home;
   process.env.KERF_MANAGED_MEMORY = path.join(root, 'none', 'CLAUDE.md');
+  // 本物の claude は呼ばない（実測は推定に戻る）
+  process.env.KERF_CLAUDE_BIN = path.join(root, 'no-claude');
   return { root, home, claude, project, cleanup: () => fs.rm(root, { recursive: true, force: true }) };
 }

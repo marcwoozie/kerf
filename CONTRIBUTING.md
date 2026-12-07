@@ -14,6 +14,8 @@ node bin/kerf.js scan    # plain-text report
 
 Point kerf at a different Claude config with `CLAUDE_CONFIG_DIR=/path/to/.claude`, and keep its backups away from your real ones with `KERF_HOME=/tmp/kerf-dev`. Tests replace `claude` with a fake script through `KERF_CLAUDE_BIN`, so they never call Claude.
 
+kerf reads Claude Code's internal files (transcripts, subagent records, `/context` output). When Claude Code changes one of them, run `node bin/kerf.js doctor` first: it tells you which part stopped being readable.
+
 ## Layout
 
 | Path | |
@@ -29,6 +31,8 @@ Point kerf at a different Claude config with `CLAUDE_CONFIG_DIR=/path/to/.claude
 | `src/todo.js` | Turns all findings into suggestions, and the ignore list |
 | `src/autofix.js` | Which suggestions can be fixed without judgement |
 | `src/ai.js` | Drafts judgement fixes with `claude -p` |
+| `src/context.js` | Reads token counts from `claude -p /context` |
+| `src/doctor.js` | `kerf doctor`: checks that Claude Code's files are still readable |
 | `src/config.js` | Reads `~/.kerfconfig` and the repository's `.kerfconfig` |
 | `src/actions.js` | Preview → apply → undo for every change |
 | `src/cli.js` | Commands (`kerf scan`, `kerf todo`, …) |

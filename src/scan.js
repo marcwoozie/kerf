@@ -1,26 +1,37 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { discover } from './discover.js';
 import { measure, summarize, findDuplicates, findSkillConflicts, findUnused } from './analyze.js';
 import { scanUsage, attachUsage } from './usage.js';
-import { exactCounter, DEFAULT_MODEL } from './tokens.js';
+import { claudeContext, applyContext } from './context.js';
 import { findStale } from './stale.js';
 import { findHabits, normalize } from './habits.js';
 import { NEGATIVE } from './agents.js';
 
-// discover → トークン計測 → 使用状況 → 分析 をまとめて行う
-export async function scanProject(projectDir, { exact = false, model = DEFAULT_MODEL, usage, days = 30, thresholds = {} } = {}) {
+// discover → トークン計測 → 使用状況 → 分析 をまとめて行う。
+// measure が 'claude' なら claude -p /context の実測で上書きする（取れなければ推定のまま）。
+// context を渡すと、それを使う（TUI は会話記録の読み込みと並べて先に取っておく）
+export async function scanProject(projectDir, { usage, days = 30, thresholds = {}, measure: how = 'claude', context } = {}) {
   const result = await discover(projectDir);
-  const counter = exact ? await exactCounter(model) : null;
-  await measure(result.items, counter);
+  measure(result.items);
+  // 自分で書いたスキルの最終更新日。作ったり書き直したりしたばかりのものは、使われていなくても「未使用」にしない。
+  // プラグインと claude.ai の同期分は更新のたびにファイルが書き直されるので見ない
+  for (const it of result.items) {
+    if (it.group !== 'skills' || !it.path || !['user', 'project'].includes(it.scope)) continue;
+    try {
+      it.created = new Date(fs.statSync(it.path).mtimeMs).toISOString();
+    } catch {}
+  }
+  const ctx = how === 'claude' ? (context !== undefined ? context : await claudeContext(projectDir)) : null;
+  const applied = ctx ? applyContext(result.items, ctx) : { builtIn: 0, builtInCount: 0 };
   usage ||= await scanUsage();
   attachUsage(result.items, usage, result.project.dir);
   return {
     ...activityOf(result, usage, days, { minSessions: thresholds.habit_sessions }),
     thresholds,
     ...result,
-    exact,
-    model: exact ? model : null,
-    summary: summarize(result.items),
+    measured: Boolean(ctx),
+    summary: summarize(result.items, applied),
     duplicates: findDuplicates(result.items),
     conflicts: findSkillConflicts(result.items),
     unused: findUnused(result.items, { days }).map((i) => i.id),

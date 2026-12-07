@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/kerf"><img src="https://img.shields.io/npm/v/kerf?label=npm" alt="npm version"></a>
+  <a href="https://github.com/marcwoozie/kerf/actions/workflows/ci.yml"><img src="https://github.com/marcwoozie/kerf/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white" alt="Node.js 22 or later">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -26,7 +27,7 @@
 
 kerf is a terminal UI for the context Claude Code loads at the start of every session: your CLAUDE.md files, rules, auto memory, and the description of every skill, command and subagent you have installed. It shows what each piece costs, ranks what you can cut, and helps you cut it. It also reads your past sessions, so it knows which skills you never use, which instructions you keep repeating, and which subagents keep getting their work redone.
 
-- See startup tokens per file, per CLAUDE.md section and per skill
+- See startup tokens per file, per CLAUDE.md section and per skill, measured by Claude Code's own `/context`
 - Get suggestions ranked by how many tokens they save
 - Fix them one by one, or the safe ones all at once with `kerf --autofix`
 - Let Claude Code draft the hard ones, like trimming CLAUDE.md or rewriting an agent, based on your own session history
@@ -36,7 +37,7 @@ kerf is a terminal UI for the context Claude Code loads at the start of every se
 
 Claude Code sends that startup context with every turn, and it only grows. You add a rule to CLAUDE.md after every mistake. You install a plugin for one skill and get twenty. A procedure you needed once stays in memory forever. Nothing tells you when it gets out of hand.
 
-A bloated context costs tokens on every turn, fills the window sooner so conversations get compacted earlier, and buries the instructions that actually matter among the ones that don't.
+Most of it is served from the prompt cache, so the bill is not the main problem. The real cost is the context itself: it fills the window sooner, so conversations get compacted earlier, and it buries the instructions that actually matter among the ones that don't.
 
 Trimming it by hand is guesswork. Which CLAUDE.md section does Claude actually need? Which skills haven't you used in a month? Which instruction do you type again in every session? kerf answers those questions from your own transcripts, so you can cut with evidence instead of instinct.
 
@@ -70,8 +71,7 @@ On a suggestion like "CLAUDE.md is large", press `i` to have Claude Code draft a
 ## Requirements
 
 - Node.js 22 or later
-- Claude Code. kerf reads its files in `~/.claude`; the `claude` command is only needed for [Fix with AI](#fix-with-ai)
-- Optional: `ANTHROPIC_API_KEY` and `@anthropic-ai/sdk` for exact token counts (estimates work offline)
+- Claude Code. kerf reads its files in `~/.claude` and asks the `claude` command for `/context` to get real token counts. Without it, kerf falls back to offline estimates and Fix with AI is unavailable
 
 ## Quick Start
 
@@ -106,7 +106,7 @@ With that, Claude keeps what you need every session in CLAUDE.md, moves guidance
 
 No API key is needed, but drafts count toward your Claude Code plan's usage and take a minute or two. Raw conversations are never sent; the evidence does include excerpts of your messages.
 
-### Subagents
+### Subagents (experimental)
 
 <p align="center">
   <img src="./docs/assets/agents.png" alt="Agents tab showing runs, rework and a verdict for each subagent" width="760">
@@ -114,10 +114,13 @@ No API key is needed, but drafts count toward your Claude Code plan's usage and 
 
 The Agents tab shows runs, time, tokens and tool errors per subagent, plus rework: how often you corrected its result or it had to be re-run. Each agent gets a verdict (remove, fix, tune or good), and you can edit or trash its definition from there.
 
+Rework, repeated instructions and the verdict thresholds are guesses from the wording of your messages, so treat them as hints. The detail pane always shows the messages a guess was based on.
+
 ## How It Works
 
-- kerf finds the same files Claude Code loads, in the same order, and estimates their tokens offline.
+- kerf finds the same files Claude Code loads, and takes their token counts from `claude -p /context`, which costs nothing and takes a few seconds. CLAUDE.md is split by heading in proportion to an offline estimate.
 - Usage, repeated instructions, corrections and subagent runs come from the transcripts Claude Code keeps in `~/.claude/projects`. Everything is computed locally.
+- kerf reads Claude Code's internal files, which can change between releases. `kerf doctor` checks that everything is still readable.
 - Every change is a plan: kerf builds the new file contents, shows the diff, and checks that nothing changed in between before writing. Old versions go to `~/.kerf/backups`, trashed files to `~/.kerf/trash`.
 
 Details are in the [reference](./docs/reference.md).
@@ -129,11 +132,12 @@ Details are in the [reference](./docs/reference.md).
 | `kerf` | Open the TUI for the current repository |
 | `kerf --autofix` | Pick fixes, apply them together, compare before/after |
 | `kerf todo` | Print suggestions (`--json` for scripts) |
-| `kerf scan` | Token breakdown (`--json`, `--exact`) |
+| `kerf scan` | Token breakdown (`--json`, `--estimate` to skip `/context`) |
 | `kerf dupes` | Duplicate lines across memory files |
 | `kerf unused` | Skills not used recently |
 | `kerf agents` | Subagent performance (`--all` for every repository) |
 | `kerf config` | Show settings in effect; `kerf config init` writes a template |
+| `kerf doctor` | Check that kerf can still read Claude Code's files |
 | `kerf projects` | Repositories you've used Claude Code in |
 
 ## Configuration
