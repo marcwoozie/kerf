@@ -317,6 +317,25 @@ test('AI fixes: prompt with evidence, parse the answer, only allowed paths', asy
   }
 });
 
+test('AI fixes: an agent suggestion targets its definition file', async () => {
+  const def = path.join(fx.project, '.claude', 'agents', 'reviewer.md');
+  await fs.mkdir(path.dirname(def), { recursive: true });
+  await fs.writeFile(def, '---\nname: reviewer\ndescription: Reviews a diff.\n---\nYou are the reviewer.\n');
+  try {
+    const s = await scanProject(fx.project);
+    const item = s.items.find((i) => i.path === def);
+    // 実際の候補と同じく、target.key はエージェント名、action.item が定義ファイル
+    const todo = { id: 'agent:reviewer:rework', kind: 'agent.rework', vars: { name: 'reviewer' }, reasons: [{ code: 'rework', value: 0.5 }], target: { tab: 'agents', key: 'reviewer' }, action: { key: 'e', item: item.id } };
+    const req = buildRequest(s, todo, { lang: 'ja' });
+    assert.equal(req.item.path, def);
+    assert.match(req.prompt, /subagent definition/);
+    assert.match(req.prompt, /<original path=".claude\/agents\/reviewer.md">/);
+    assert.throws(() => buildRequest(s, { ...todo, action: { key: 'e', item: 'missing' } }), /AI_NO_TARGET/);
+  } finally {
+    await fs.rm(def);
+  }
+});
+
 test('.kerfconfig: user and project files, project wins, thresholds take effect', async () => {
   const { values, errors } = parseConfig('editor = nvim  # comment\nlang = "ja"\n\n[thresholds]\nlarge-memory = 1_000\nrework = 0.4\nnonsense line\n');
   assert.deepEqual(values, { editor: 'nvim', lang: 'ja', thresholds: { large_memory: 1000, rework: 0.4 } });

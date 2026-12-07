@@ -367,6 +367,7 @@
   "error.AI_UNAVAILABLE": "claude コマンドが見つかりません。Claude Code をインストールしてログインしてください",
   "error.AI_FAILED": "修正案を作れませんでした: {detail}",
   "error.AI_BAD_OUTPUT": "Claude の応答の形式が想定と違いました",
+  "error.AI_NO_TARGET": "修正するファイルが見つかりませんでした: {detail}",
   "error.AI_BAD_PATH": "Claude が書いてよい場所以外に書こうとしました: {detail}",
   "error.AI_CANCELLED": "取り消しました",
   "config.files": "設定ファイル",

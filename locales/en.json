@@ -367,6 +367,7 @@
   "error.AI_UNAVAILABLE": "The claude command was not found. Install Claude Code and log in first",
   "error.AI_FAILED": "Claude couldn’t draft a fix: {detail}",
   "error.AI_BAD_OUTPUT": "Claude’s answer wasn’t in the expected format",
+  "error.AI_NO_TARGET": "Couldn't find the file to fix: {detail}",
   "error.AI_BAD_PATH": "Claude tried to write outside the allowed places: {detail}",
   "error.AI_CANCELLED": "Cancelled",
   "config.files": "Config files",

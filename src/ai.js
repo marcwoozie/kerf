@@ -139,7 +139,10 @@ function evidence(scan) {
 
 export function buildRequest(scan, todo, { lang = 'en', runs = [] } = {}) {
   const dir = scan.project.dir;
-  const item = scan.items.find((i) => i.id === (todo.target?.key || todo.action?.item));
+  // 直す対象のファイル。エージェントの候補は target.key がエージェント名なので、編集先の action.item を先に見る
+  const id = todo.action?.item || todo.target?.key;
+  const item = scan.items.find((i) => i.id === id);
+  if (!item) throw new AiError('AI_NO_TARGET', todo.vars?.name || id);
   const original = fs.readFileSync(item.path, 'utf8');
   const show = (p) => (p.startsWith(dir + path.sep) ? path.relative(dir, p) : p);
   let task;
