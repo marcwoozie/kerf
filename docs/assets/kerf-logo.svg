@@ -1,7 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150" role="img" aria-label="kerf">
-  <text x="240" y="92" text-anchor="middle" font-family="SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="92" font-weight="700" letter-spacing="4" fill="#1f2328">kerf</text>
-  <!-- 板と、のこぎりで削り取られた幅（kerf） -->
-  <rect x="60" y="116" width="226" height="14" rx="3" fill="#d0d7de"/>
-  <rect x="300" y="116" width="120" height="14" rx="3" fill="#d0d7de"/>
-  <rect x="289" y="104" width="8" height="38" rx="2" fill="#a78bfa"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="140" viewBox="0 0 600 140" role="img" aria-label="kerf">
+  <!-- K のマーク: 黒い柱と斜めの腕、切り落とされた青い欠片 -->
+  <path d="M2 36 L55 3 L55 64 L133 0 L215 0 L30 138 L2 138 Z" fill="#111418"/>
+  <path d="M135 73 L220 138 L132 138 L101 106 Z" fill="#0276c6"/>
+  <!-- 文字は環境の書体に左右されないよう線で描く -->
+  <g fill="none" stroke="#111418" stroke-width="19" stroke-linejoin="round">
+    <path d="M283 22 V138 M290 106 L338 62 M309 88 L352 138"/>
+    <path d="M378 100 H446 V88 Q446 70 428 70 H396 Q378 70 378 88 V112 Q378 128 396 128 H444"/>
+    <path d="M476 138 V90 Q476 70 496 70 H520"/>
+    <path d="M552 138 V42 Q552 26 568 26 H590 M532 72 H582"/>
+  </g>
 </svg>

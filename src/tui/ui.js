@@ -6,8 +6,9 @@ import { Box, Text, useAnimation } from 'ink';
 export const html = htm.bind(React.createElement);
 
 export const theme = {
-  accent: '#a78bfa',
-  accentSoft: '#c4b5fd',
+  // ロゴの青。accentSoft は見出しの文字など、暗い背景で読ませたいところに使う明るめの青
+  accent: '#0276c6',
+  accentSoft: '#5ea8e4',
   green: '#8ccf7e',
   yellow: '#e5c07b',
   red: '#ef6b73',
@@ -15,7 +16,7 @@ export const theme = {
   cyan: '#5fc9c4',
   magenta: '#f78fb3',
   border: '#3b414c',
-  borderActive: '#a78bfa',
+  borderActive: '#0276c6',
   // ターミナルの gray（bright black）はテーマによって暗すぎるので、明るめの値を直接指定する
   dim: '#a3acb9',
   selBg: '#2a2f3a',
@@ -26,8 +27,9 @@ export const catColor = {
   import: theme.accentSoft,
   rule: theme.yellow,
   automemory: theme.magenta,
-  skill: theme.blue,
-  command: theme.cyan,
+  // CLAUDE.md（accent の青）と並んでも見分けられるように、スキルは青緑にする
+  skill: theme.cyan,
+  command: '#b8c4d6',
   agent: theme.green,
   builtin: '#6e7681',
 };
