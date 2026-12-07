@@ -66,7 +66,7 @@ kerf は Claude Code の内部のファイルを読んでいて、その形式�
 |---|---|---|
 | CLAUDE.md などが大きい | 起動時に読まれるメモリ・インポート・ルールのうち、`large_memory`（既定1,500）トークン以上で書き換えられるもの | 調整 |
 | 後半が読み込まれていない | MEMORY.md が200行を超えている | 確認 |
-| 重複行 | 内容が同じ行、または文字の並びが82%以上似ている行が複数のファイルにある。短い行・見出し・表の区切りは除く | 削れる |
+| 重複行 | 内容が同じ行、または文字の並びが82%以上似ている行が複数のファイルにある。短い行・短い見出し・表の区切りは除く | 削れる |
 | 使っていないスキル | 残っている会話記録で一度も使われていないか、最後に使ったのが `days`（既定30）日より前 | 削れる |
 | 使っていないプラグイン | 中のスキルが全部使われていなければ「削れる」、一部なら「調整」 | 削れる／調整 |
 | claude.ai のスキル | 使っていないが kerf からは変えられないもの | 確認 |
@@ -174,7 +174,8 @@ Claude が書けるのは、対象のファイルと、`.claude/rules/`、`.clau
 
 | 検査 | 重さ |
 |---|---|
-| 起動時に読み込まれるファイルが `check.max_tokens`（既定は `thresholds.large_memory`）を超えた | error |
+| 起動時に読み込まれるファイルが `check.max_tokens` を超えた | error |
+| `check.max_tokens` を決めていないとき、ファイルが目安の `thresholds.large_memory` を超えた | warning |
 | それらの合計が `check.max_total`（既定は見ない）を超えた | error |
 | 存在しないパスや、`make` / `npm run` のスクリプトを書いている | error |
 | 同じ行が複数のメモリファイルにある | warning（`--strict` なら error） |
@@ -248,7 +249,7 @@ max_total = 4000
 | `thresholds.report_chars` | 8000 | エージェント: 報告の平均文字数がこれ以上なら調整 |
 | `thresholds.peak_context` | 150000 | エージェント: 最大コンテキストの平均がこれ以上なら調整 |
 | `notify.min_increase` | 1000 | セッション開始時の通知: 起動時トークンがこれだけ増えたら知らせる |
-| `check.max_tokens` | — | `kerf check`: 起動時に読み込まれるファイル1つの上限。既定は `thresholds.large_memory` |
+| `check.max_tokens` | — | `kerf check`: 起動時に読み込まれるファイル1つの上限。決めていなければ、`thresholds.large_memory` を超えたものを warning で知らせるだけ |
 | `check.max_total` | — | `kerf check`: その合計の上限。既定は見ない |
 
 優先順位は、コマンドの引数、環境変数、リポジトリの `.kerfconfig`、`~/.kerfconfig`、既定値の順です。

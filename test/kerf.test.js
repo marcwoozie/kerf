@@ -391,6 +391,8 @@ test('check: size limit, missing paths and scripts, duplicates inside the reposi
   await fs.writeFile(path.join(repo, 'CLAUDE.md'), `# Repo\n\nEntry point: \`src/main.js\`. Old notes: \`docs/gone.md\`.\nRun \`npm run build\` and \`npm run deploy\`.\n- Always use the shared logger for errors.\n${filler}\n`);
   await fs.writeFile(path.join(repo, '.claude', 'rules', 'style.md'), '- Always use the shared logger for errors.\n');
   const r = await runCheck(repo, { maxTokens: 500 });
+  // 上限を決めていなければ、大きさは warning にとどめる
+  assert.equal((await runCheck(repo, { maxTokens: 500, sizeLevel: 'warning' })).problems.find((p) => p.kind === 'size').level, 'warning');
   const kinds = r.problems.map((p) => `${p.level}:${p.kind}:${p.file}:${p.line}`);
   assert.ok(kinds.includes('error:size:CLAUDE.md:1'), kinds.join(' '));
   assert.ok(kinds.includes('error:stalePath:CLAUDE.md:3'));

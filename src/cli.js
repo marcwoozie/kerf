@@ -199,12 +199,18 @@ async function cmdDoctor(dir, flags, t) {
 // GitHub Actions の中では、PR の該当行に注釈が付く形式でも出す
 async function cmdCheck(dir, flags, t) {
   const lim = flags.config.check || {};
-  const r = await runCheck(dir, { maxTokens: lim.max_tokens ?? flags.config.thresholds.large_memory, maxTotal: lim.max_total ?? null });
+  // 上限を自分で決めたときだけ落とす。決めていなければ「大きい」の目安（large_memory）で warning にとどめる
+  const r = await runCheck(dir, {
+    maxTokens: lim.max_tokens ?? flags.config.thresholds.large_memory,
+    maxTotal: lim.max_total ?? null,
+    sizeLevel: lim.max_tokens != null ? 'error' : 'warning',
+  });
   const failing = r.problems.filter((p) => p.level === 'error' || flags.strict);
   if (flags.json) {
     console.log(JSON.stringify(r, null, 2));
   } else {
-    const msg = (p) => t(`check.${p.kind}`, { ...p.vars, ...(p.vars.tokens != null && { tokens: num(p.vars.tokens), max: num(p.vars.max) }) });
+    // 上限を決めていないときの大きさは「目安」と言い分ける
+    const msg = (p) => t(`check.${p.kind === 'size' && p.level === 'warning' ? 'sizeSoft' : p.kind}`, { ...p.vars, ...(p.vars.tokens != null && { tokens: num(p.vars.tokens), max: num(p.vars.max) }) });
     if (process.env.GITHUB_ACTIONS === 'true')
       for (const p of r.problems) console.log(`::${p.level === 'error' || flags.strict ? 'error' : 'warning'}${p.file ? ` file=${p.file},line=${p.line}` : ''}::${msg(p)}`);
     console.log(dim(t('check.files', { n: r.files.length, tokens: num(r.total) })));
@@ -212,7 +218,8 @@ async function cmdCheck(dir, flags, t) {
       const mark = p.level === 'error' || flags.strict ? c(31)('✗') : yellow('!');
       console.log(`  ${mark} ${p.file ? bold(`${p.file}:${p.line}`) + '  ' : ''}${msg(p)}`);
     }
-    console.log(failing.length ? `\n${c(31)(t('check.failed', { n: failing.length }))}` : `\n${t('check.ok')}`);
+    if (r.problems.some((p) => p.kind === 'size' || p.kind === 'total')) console.log(dim(`\n${t('check.sizeHint')}`));
+    console.log(failing.length ? `\n${c(31)(t('check.failed', { n: failing.length }))}` : `\n${t(r.problems.length ? 'check.okWarnings' : 'check.ok', { n: r.problems.length })}`);
   }
   if (failing.length) process.exitCode = 1;
 }

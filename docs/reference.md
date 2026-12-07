@@ -66,7 +66,7 @@ kerf reads Claude Code's internal files, which can change between releases. Run 
 |---|---|---|
 | CLAUDE.md is large | A memory file, import or rule loaded at startup is at least `large_memory` (default 1,500) tokens and writable | tune |
 | Cut off | MEMORY.md is longer than 200 lines | check |
-| Duplicate lines | The same line, or lines at least 82% alike, appear in more than one file. Short lines, headings and table rules are ignored | cut |
+| Duplicate lines | The same line, or lines at least 82% alike, appear in more than one file. Short lines, short headings and table rules are ignored | cut |
 | Unused skill | Never used in the history kerf can see, or last used more than `days` (default 30) days ago | cut |
 | Unused plugin | Cut if none of its skills are used, tune if only some are | cut / tune |
 | Unused claude.ai skills | Unused, but kerf can't change them | check |
@@ -174,7 +174,8 @@ The notice is returned as `systemMessage`, which Claude Code shows to you withou
 
 | Check | Level |
 |---|---|
-| A file loaded at startup is over `check.max_tokens` (default: `thresholds.large_memory`) | error |
+| A file loaded at startup is over `check.max_tokens` | error |
+| Without `check.max_tokens`: a file is over `thresholds.large_memory`, as a hint | warning |
 | All of them together are over `check.max_total` (off by default) | error |
 | A path, or a `make` / `npm run` script, that doesn't exist | error |
 | The same line in more than one memory file | warning (error with `--strict`) |
@@ -248,7 +249,7 @@ max_total = 4000
 | `thresholds.report_chars` | 8000 | agents: average report length at or above this means tune |
 | `thresholds.peak_context` | 150000 | agents: average peak context at or above this means tune |
 | `notify.min_increase` | 1000 | session-start notice: growth in startup tokens worth telling you about |
-| `check.max_tokens` | — | `kerf check`: limit per file loaded at startup. Defaults to `thresholds.large_memory` |
+| `check.max_tokens` | — | `kerf check`: limit per file loaded at startup. Unset, files over `thresholds.large_memory` are only warned about |
 | `check.max_total` | — | `kerf check`: limit for all of them together. Off by default |
 
 Command-line flags win, then environment variables, then the repository's `.kerfconfig`, then `~/.kerfconfig`, then the defaults.

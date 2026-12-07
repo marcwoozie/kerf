@@ -35,7 +35,7 @@ export const DEFAULTS = {
   notify: { min_increase: 1000 },
   // kerf check（CI 向け）。リポジトリの .kerfconfig に書けば、チームで同じ上限を使える
   check: {
-    max_tokens: null, // 起動時に読み込まれるファイル1つの上限。未設定なら thresholds.large_memory
+    max_tokens: null, // 起動時に読み込まれるファイル1つの上限。未設定なら large_memory を目安に warning だけ出す
     max_total: null, // 起動時に読み込まれるリポジトリのファイルの合計の上限。未設定なら見ない
   },
 };
@@ -134,6 +134,6 @@ export const TEMPLATE = `# kerf の設定。~/.kerfconfig はすべてのリポ�
 # min_increase = 1000         # kerf notify: 起動時トークンが1週間前よりこれだけ増えたら知らせる
 
 [check]
-# max_tokens = 1500           # kerf check: 起動時に読み込まれるファイル1つの上限（既定: large_memory）
+# max_tokens = 1500           # kerf check: 起動時に読み込まれるファイル1つの上限。超えると失敗（未設定なら warning だけ）
 # max_total = 4000            # kerf check: リポジトリのファイルの合計の上限（既定: 見ない）
 `;

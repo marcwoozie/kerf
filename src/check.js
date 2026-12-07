@@ -5,9 +5,10 @@ import { findStale } from './stale.js';
 
 // kerf check: CI や pre-commit 向けの検査。会話記録も claude コマンドもない環境で動くように、
 // リポジトリの中のファイルだけを見て、トークン数は手元の推定で数える。
-//   error   … 起動時に読み込まれるファイルが上限を超えた / 存在しないパスやスクリプトを書いている
-//   warning … メモリファイルをまたいだ重複行（--strict のときは error と同じく失敗にする）
-export async function runCheck(projectDir, { maxTokens = 1500, maxTotal = null } = {}) {
+//   error   … 設定した上限を超えた / 存在しないパスやスクリプトを書いている
+//   warning … 上限を設定していないときの大きさの目安（sizeLevel）、メモリファイルをまたいだ重複行
+//             （--strict のときは error と同じく失敗にする）
+export async function runCheck(projectDir, { maxTokens = 1500, maxTotal = null, sizeLevel = 'error' } = {}) {
   const { items, project } = await discover(projectDir);
   measure(items);
   const dir = project.dir;
@@ -18,7 +19,7 @@ export async function runCheck(projectDir, { maxTokens = 1500, maxTotal = null }
   const problems = [];
 
   for (const it of startup)
-    if (maxTokens && it.tokens > maxTokens) problems.push({ level: 'error', kind: 'size', file: rel(it.path), line: 1, vars: { tokens: it.tokens, max: maxTokens } });
+    if (maxTokens && it.tokens > maxTokens) problems.push({ level: sizeLevel, kind: 'size', file: rel(it.path), line: 1, vars: { tokens: it.tokens, max: maxTokens } });
   const total = startup.reduce((a, it) => a + it.tokens, 0);
   if (maxTotal && total > maxTotal) problems.push({ level: 'error', kind: 'total', file: null, line: null, vars: { tokens: total, max: maxTotal } });
 
