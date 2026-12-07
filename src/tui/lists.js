@@ -22,7 +22,7 @@ export function rowKey(tab, r) {
 
 const emptyStats = (agentType) => ({ agentType, runs: 0, models: {}, topTools: [] });
 
-export function buildLists({ scan, history, report, diagnoses, todos, ignored, skillFilter, query }) {
+export function buildLists({ scan, history, effects, report, diagnoses, todos, ignored, skillFilter, query }) {
   const memory = scan.items.filter((i) => i.group === 'memory');
   const children = new Map();
   for (const i of memory) if (i.parentId) (children.get(i.parentId) || children.set(i.parentId, []).get(i.parentId)).push(i);
@@ -52,7 +52,7 @@ export function buildLists({ scan, history, report, diagnoses, todos, ignored, s
     duplicates: dups,
     agents: agentRows(report, diagnoses),
     usage: (scan.activity?.daily || []).map((d) => ({ d })),
-    history: history.map((h) => ({ h })),
+    history: history.map((h) => ({ h, effects: effects?.[h.id] || [] })),
   };
 }
 

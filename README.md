@@ -84,7 +84,7 @@ kerf
 
 The overview shows your startup tokens by category and a list of suggestions. Press Enter on one to jump to it, then `e` to edit, `d` to trash, or `p` to disable a plugin. Every change opens a diff first and is written only when you press `y`.
 
-There are seven tabs: Overview, Memory, Skills, Duplicates, Agents, Usage and History. Memory breaks CLAUDE.md down by heading, so you can see which sections are heavy. Usage shows tokens, turns and context compactions per day.
+There are seven tabs: Overview, Memory, Skills, Duplicates, Agents, Usage and History. Memory breaks CLAUDE.md down by heading, so you can see which sections are heavy. Usage shows tokens, turns and context compactions per day. History lists every change, and once enough sessions have passed, whether rework, corrections and compactions went down afterwards.
 
 ### Auto-fix
 

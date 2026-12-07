@@ -16,6 +16,7 @@ import { plan, planBatch, apply, restore, readHistory } from '../actions.js';
 import { buildFixes } from '../autofix.js';
 import { aiCapable, claudeAvailable, buildRequest, runClaude, toOps, startupDelta } from '../ai.js';
 import { readText } from '../fsutil.js';
+import { changeEffects } from '../effect.js';
 import { tildify } from '../paths.js';
 import { TABS, SKILL_FILTERS } from './shared.js';
 import { readOnlyReason, defaultDupChecks, rowKey, buildLists } from './lists.js';
@@ -182,9 +183,14 @@ export function App({ project, t, days = 30, autofix = false, config = {} }) {
   const report = useMemo(() => (runsRef.current ? agentReport(runsRef.current, agentScope === 'all' ? null : project, { recent: Infinity }) : null), [data, agentScope, project]);
   const diagnoses = useMemo(() => (scan && runsRef.current ? diagnoseAgents({ runs: runsRef.current, items: scan.items, projectDir: project, days, thresholds }) : []), [data, project, days]);
   const todos = useMemo(() => (scan ? sortTodos(buildTodos({ scan, diagnoses }), ignored) : []), [scan, diagnoses, ignored]);
+  // 当てた変更の前後比較（履歴タブ）
+  const effects = useMemo(
+    () => (data ? Object.fromEntries(data.history.map((h) => [h.id, changeEffects(h, { runs: runsRef.current || [], usage: usageRef.current })])) : {}),
+    [data],
+  );
   const lists = useMemo(
-    () => (scan ? buildLists({ scan, history: data.history, report, diagnoses, todos, ignored, skillFilter, query }) : null),
-    [scan, data, report, diagnoses, todos, ignored, skillFilter, query],
+    () => (scan ? buildLists({ scan, history: data.history, effects, report, diagnoses, todos, ignored, skillFilter, query }) : null),
+    [scan, data, effects, report, diagnoses, todos, ignored, skillFilter, query],
   );
   const list = lists?.[tab] || [];
   const cur = Math.max(0, Math.min(list.length - 1, cursor[tab] ?? 0));

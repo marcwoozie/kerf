@@ -6,7 +6,7 @@ import { aiCapable } from '../ai.js';
 import { CATEGORIES } from '../analyze.js';
 import { tildify } from '../paths.js';
 import { SKILL_FILTERS, LEVEL_COLOR, actionLabel, KV, Section } from './shared.js';
-import { memoryDetail, Sections, skillDetail, agentDetail } from './details.js';
+import { memoryDetail, Sections, skillDetail, agentDetail, effectSummary, effectDetail, EFFECT_COLOR } from './details.js';
 
 const WINDOW = 200_000;
 
@@ -346,16 +346,18 @@ const SCREENS = {
     row: (r) => {
       const h = r.h;
       const undone = h.restoredAt || h.op === 'restore';
+      const eff = effectSummary(r.effects);
       return html`<${Fragment}>
         <${Cell} width=${17} dim>${h.ts.slice(0, 16).replace('T', ' ')}</${Cell}>
         <${Cell} width=${16} color=${undone ? theme.dim : theme.accent}>${t(`op.${h.op}`)}</${Cell}>
         <${Cell} grow dim=${undone}>${[...h.files.map((f) => tildify(f.path)), ...h.trashed.map((x) => tildify(x.from))].join(', ')}</${Cell}>
-        <${Cell} width=${10} color=${theme.yellow}>${h.restoredAt ? t('history.restored') : ''}</${Cell}></${Fragment}>`;
+        <${Cell} width=${12} color=${h.restoredAt ? theme.yellow : EFFECT_COLOR[eff]}>${h.restoredAt ? t('history.restored') : eff ? t(`effect.row.${eff}`) : ''}</${Cell}></${Fragment}>`;
     },
     detailTitle: (r) => t(`op.${r.h.op}`),
     detail: (r) => html`<${Box} flexDirection="column">
       <${KV} k=${t('history.when')} v=${r.h.ts.slice(0, 19).replace('T', ' ')} />
       ${r.h.restoredAt && html`<${KV} k=${t('history.restored')} v=${r.h.restoredAt.slice(0, 19).replace('T', ' ')} color=${theme.yellow} />`}
+      ${effectDetail(r.effects, t)}
       ${r.h.files.length > 0 &&
       html`<${Section} title=${t('history.files', { n: r.h.files.length })}>${r.h.files.map((f) => html`<${Text} key=${f.path} wrap="truncate-start">${tildify(f.path)}</${Text}>`)}</${Section}>`}
       ${r.h.trashed.length > 0 &&

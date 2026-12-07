@@ -2,6 +2,7 @@
 import { html, Box, Text, theme, catColor, fmt, compact, rate, day, fmtMs, Bar } from './ui.js';
 import { reasonValue } from '../todo.js';
 import { splitSections } from '../analyze.js';
+import { WINDOW } from '../effect.js';
 import { LEVEL_COLOR, KV, Section } from './shared.js';
 
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n).trimEnd()}…` : s);
@@ -132,4 +133,48 @@ export function agentDetail(g, diag, report, defs, t) {
       )}
     </${Section}>
   </${Box}>`;
+}
+
+// ---- 変更の効果（履歴タブ） ----
+
+const VERDICT_COLOR = { better: theme.green, worse: theme.red, same: theme.dim, none: theme.dim };
+const effectValue = (m, v) => (v == null ? '—' : m.pct ? rate(v) : m.key === 'corrections' || m.key === 'compactions' ? v.toFixed(1) : compact(Math.round(v)));
+
+// 一覧に出す一言。判断できるものが1つもなければ「様子見」
+export function effectSummary(effects) {
+  if (!effects?.length) return null;
+  const ready = effects.filter((e) => e.ready);
+  if (!ready.length) return 'pending';
+  const vs = ready.flatMap((e) => e.metrics.map((m) => m.verdict));
+  const better = vs.filter((v) => v === 'better').length;
+  const worse = vs.filter((v) => v === 'worse').length;
+  return better > worse ? 'better' : worse > better ? 'worse' : 'same';
+}
+export const EFFECT_COLOR = { ...VERDICT_COLOR, pending: theme.dim };
+
+export function effectDetail(effects, t) {
+  if (!effects?.length) return null;
+  const days = effects[0].days < 1 ? t('effect.underDay') : t('effect.days', { n: Math.round(effects[0].days) });
+  return html`<${Section} title=${t('effect.title', { before: WINDOW, after: days })}>
+    ${effects.map(
+      (e, i) => html`<${Box} key=${i} flexDirection="column" marginBottom=${1}>
+        <${Box}>
+          <${Text} bold>${e.kind === 'agent' ? t('effect.agent', { name: e.name }) : t('effect.memory')}</${Text}>
+          <${Text} color=${theme.dim}>  ${t(`effect.count.${e.unit}`, { before: e.before, after: e.after })}</${Text}>
+        </${Box}>
+        ${!e.before
+          ? html`<${Text} color=${theme.dim}>${t('effect.noBefore')}</${Text}>`
+          : !e.ready
+            ? html`<${Text} color=${theme.dim}>${t(`effect.pending.${e.unit}`, { n: e.need })}</${Text}>`
+            : e.metrics.map(
+                (m) => html`<${Box} key=${m.key}>
+                  <${Box} width=${20}><${Text} color=${theme.dim}>${t(`effect.m.${m.key}`)}</${Text}></${Box}>
+                  <${Box} flexGrow=${1}><${Text} wrap="truncate-end">${effectValue(m, m.before)} → ${effectValue(m, m.after)}</${Text}></${Box}>
+                  <${Text} color=${VERDICT_COLOR[m.verdict]}>${m.verdict === 'none' ? '' : t(`effect.v.${m.verdict}`)}</${Text}>
+                </${Box}>`,
+              )}
+      </${Box}>`,
+    )}
+    <${Text} color=${theme.dim} wrap="wrap">${t('effect.note')}</${Text}>
+  </${Section}>`;
 }

@@ -6,6 +6,7 @@
 - [What kerf reads](#what-kerf-reads)
 - [How suggestions are chosen](#how-suggestions-are-chosen)
 - [Subagent verdicts](#subagent-verdicts)
+- [Before and after](#before-and-after)
 - [What auto-fix can do](#what-auto-fix-can-do)
 - [Fix with AI](#fix-with-ai)
 - [Configuration](#configuration)
@@ -101,6 +102,17 @@ Agents with fewer than 3 runs aren't judged.
 | tune | Reports average 8,000+ characters, or peak context averages 150k+ tokens | `report_chars`, `peak_context` |
 
 `fork` inherits the parent's context, so it isn't judged on context size.
+
+## Before and after
+
+The History tab compares each change with what happened afterwards. kerf splits your transcripts at the time of the change and compares the 14 days before with up to 14 days after, as rates, so the two periods don't need to be the same length.
+
+| Changed | Compared |
+|---|---|
+| A subagent definition | That agent's runs: rework, completion, report length and tokens per run |
+| CLAUDE.md, rules or memory | Sessions in that repository: corrections and auto-compactions per session |
+
+Nothing is judged until there are 3 runs or 3 sessions after the change; until then the row says "waiting". A rate counts as changed when it moves by more than 5 points; other numbers when they move by 10% or more (and, per session, by more than 0.1). Whatever else you worked on in that time moves the numbers too, so treat the result as a hint, not proof. Undone changes and trashed agents aren't compared.
 
 ## What auto-fix can do
 

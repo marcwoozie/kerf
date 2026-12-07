@@ -18,6 +18,8 @@ import { buildTodos, sortTodos } from '../src/todo.js';
 import { findHabits, commandName } from '../src/habits.js';
 import { findStale } from '../src/stale.js';
 import { buildRequest, runClaude, toOps, startupDelta } from '../src/ai.js';
+import { changeEffects } from '../src/effect.js';
+import { projectSlug } from '../src/paths.js';
 
 let fx;
 before(async () => {
@@ -331,6 +333,46 @@ test('AI fixes: an agent suggestion targets its definition file', async () => {
     assert.match(req.prompt, /subagent definition/);
     assert.match(req.prompt, /<original path=".claude\/agents\/reviewer.md">/);
     assert.throws(() => buildRequest(s, { ...todo, action: { key: 'e', item: 'missing' } }), /AI_NO_TARGET/);
+  } finally {
+    await fs.rm(def);
+  }
+});
+
+test('effect: compare an agent and the sessions before and after a change', async () => {
+  const def = path.join(fx.project, '.claude', 'agents', 'helper.md');
+  await fs.mkdir(path.dirname(def), { recursive: true });
+  await fs.writeFile(def, '---\nname: helper-agent\ndescription: Helps.\n---\nHelp.\n');
+  const at = Date.parse('2026-03-01T00:00:00Z');
+  const iso = (d) => new Date(at + d * 86400_000).toISOString();
+  const slug = projectSlug(fx.project);
+  // 変更前は手戻りが多く報告が長い、変更後は直っている
+  const run = (d, bad) => ({ slug, agentType: 'helper-agent', start: iso(d), status: 'completed', corrected: bad, retried: false, reportChars: bad ? 9000 : 2000, totalTokens: 100_000 });
+  const runs = [run(-5, true), run(-4, true), run(-3, false), run(-2, true), run(1, false), run(2, false), run(3, false)];
+  const prompt = (d, session, text) => ({ at: iso(d), session, text });
+  const usage = {
+    projects: [
+      {
+        slug,
+        activity: {
+          prompts: [prompt(-3, 'a', 'fix the build'), prompt(-3, 'a', "no, that's wrong"), prompt(-2, 'b', 'add tests'), prompt(1, 'c', 'ship it')],
+          compactions: [{ at: iso(-2), session: 'b', trigger: 'auto' }],
+        },
+      },
+    ],
+  };
+  const entry = { id: 'x', ts: iso(0), op: 'autofix', project: fx.project, files: [{ path: def, backup: null }, { path: path.join(fx.project, 'CLAUDE.md'), backup: null }], trashed: [] };
+  try {
+    const [agent, memory] = changeEffects(entry, { runs, usage, now: at + 10 * 86400_000 });
+    assert.equal(agent.name, 'helper-agent', 'the name comes from the frontmatter');
+    assert.deepEqual([agent.before, agent.after, agent.ready], [4, 3, true]);
+    const m = Object.fromEntries(agent.metrics.map((x) => [x.key, x]));
+    assert.equal(m.rework.verdict, 'better');
+    assert.equal(m.reportChars.verdict, 'better');
+    assert.equal(m.tokensPerRun.verdict, 'same');
+    // セッションは変更後が1つしかないので、まだ比べない
+    assert.deepEqual([memory.kind, memory.before, memory.after, memory.ready, memory.need], ['memory', 2, 1, false, 2]);
+    assert.equal(memory.metrics.find((x) => x.key === 'corrections').before, 0.5);
+    assert.deepEqual(changeEffects({ ...entry, restoredAt: iso(1) }, { runs, usage }), [], 'undone changes are not compared');
   } finally {
     await fs.rm(def);
   }
