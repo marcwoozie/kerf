@@ -9,6 +9,9 @@ import { CATEGORIES } from './analyze.js';
 import { diagnoseAgents } from './tuning.js';
 import { buildTodos, sortTodos, readIgnored, todoVars } from './todo.js';
 import { runDoctor } from './doctor.js';
+import { runCheck } from './check.js';
+import { notifyStart, refreshNotices } from './notify.js';
+import { plan, apply } from './actions.js';
 import { loadConfig, flatten, userConfigPath, projectConfigPath, TEMPLATE } from './config.js';
 import { tildify } from './paths.js';
 
@@ -192,6 +195,84 @@ async function cmdDoctor(dir, flags, t) {
   if (checks.some((x) => x.level === 'fail')) process.exitCode = 1;
 }
 
+// CI や pre-commit 向けの検査。問題があれば終了コード 1。
+// GitHub Actions の中では、PR の該当行に注釈が付く形式でも出す
+async function cmdCheck(dir, flags, t) {
+  const lim = flags.config.check || {};
+  const r = await runCheck(dir, { maxTokens: lim.max_tokens ?? flags.config.thresholds.large_memory, maxTotal: lim.max_total ?? null });
+  const failing = r.problems.filter((p) => p.level === 'error' || flags.strict);
+  if (flags.json) {
+    console.log(JSON.stringify(r, null, 2));
+  } else {
+    const msg = (p) => t(`check.${p.kind}`, { ...p.vars, ...(p.vars.tokens != null && { tokens: num(p.vars.tokens), max: num(p.vars.max) }) });
+    if (process.env.GITHUB_ACTIONS === 'true')
+      for (const p of r.problems) console.log(`::${p.level === 'error' || flags.strict ? 'error' : 'warning'}${p.file ? ` file=${p.file},line=${p.line}` : ''}::${msg(p)}`);
+    console.log(dim(t('check.files', { n: r.files.length, tokens: num(r.total) })));
+    for (const p of r.problems) {
+      const mark = p.level === 'error' || flags.strict ? c(31)('✗') : yellow('!');
+      console.log(`  ${mark} ${p.file ? bold(`${p.file}:${p.line}`) + '  ' : ''}${msg(p)}`);
+    }
+    console.log(failing.length ? `\n${c(31)(t('check.failed', { n: failing.length }))}` : `\n${t('check.ok')}`);
+  }
+  if (failing.length) process.exitCode = 1;
+}
+
+// SessionStart フックから呼ばれる通知。Claude Code は stdin に cwd などの JSON を渡す。
+// セッションの開始を邪魔しないように、何があっても失敗せずに終わる
+async function cmdNotify(dir, flags, t) {
+  try {
+    if (flags.refresh) return void (await refreshNotices(dir, t));
+    let cwd = dir;
+    if (!process.stdin.isTTY) {
+      const input = await new Promise((resolve) => {
+        let s = '';
+        const timer = setTimeout(() => resolve(s), 1000);
+        process.stdin.on('data', (d) => (s += d));
+        process.stdin.on('end', () => (clearTimeout(timer), resolve(s)));
+      });
+      // 読み終わったら閉じる（開いたままだとプロセスが終わらない）
+      process.stdin.destroy();
+      try {
+        cwd = JSON.parse(input).cwd || cwd;
+      } catch {}
+    }
+    const lines = await notifyStart(cwd, t, { minIncrease: flags.config.notify?.min_increase ?? 1000 });
+    // 普通の文字列は Claude のコンテキストに入るので、画面にだけ出る systemMessage で返す
+    if (lines.length) console.log(JSON.stringify({ systemMessage: lines.map((l) => `kerf: ${l}`).join('\n') }));
+  } catch {}
+}
+
+// kerf hook install / uninstall: ~/.claude/settings.json の SessionStart フックに kerf notify を足す／外す
+async function cmdHook(sub, flags, t) {
+  if (!['install', 'uninstall'].includes(sub)) {
+    console.error(t('hook.usage'));
+    process.exitCode = 1;
+    return;
+  }
+  // nvm などで PATH が変わっても動くように、node と kerf を絶対パスで書く
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'kerf.js');
+  const command = `"${process.execPath}" "${path.resolve(bin)}" notify`;
+  const p = await plan(null, { type: 'hook', enabled: sub === 'install', command });
+  const change = p.changes[0];
+  if (!change.stats.added && !change.stats.removed) return console.log(t(sub === 'install' ? 'hook.already' : 'hook.notInstalled'));
+  console.log(bold(change.display));
+  for (const h of change.hunks) for (const l of h.lines) console.log(l.op === '+' ? c(32)(`+ ${l.text}`) : l.op === '-' ? c(31)(`- ${l.text}`) : dim(`  ${l.text}`));
+  if (!flags.yes) {
+    if (!process.stdin.isTTY) {
+      console.error(t('hook.needsYes'));
+      process.exitCode = 1;
+      return;
+    }
+    const { createInterface } = await import('node:readline/promises');
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const answer = await rl.question(`\n${t('hook.confirm')} [y/N] `);
+    rl.close();
+    if (!/^y/i.test(answer.trim())) return console.log(t('hook.cancelled'));
+  }
+  await apply(p, { project: null });
+  console.log(t(sub === 'install' ? 'hook.installed' : 'hook.uninstalled'));
+}
+
 // 設定の確認（kerf config）と、ひな形の作成（kerf config init [--project]）
 function cmdConfig(dir, sub, flags, t) {
   if (sub === 'init') {
@@ -219,9 +300,9 @@ export async function main(argv) {
   const { _, flags } = parseArgs(argv);
 
   // 引数なし、またはディレクトリだけ渡されたら TUI を開く
-  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'config', 'doctor', 'tui'];
+  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'config', 'doctor', 'check', 'notify', 'hook', 'tui'];
   const cmd = known.includes(_[0]) ? _[0] : _.length <= 1 ? 'tui' : _[0];
-  const sub = cmd === 'config' && _[1] === 'init' ? 'init' : null;
+  const sub = cmd === 'config' && _[1] === 'init' ? 'init' : cmd === 'hook' ? _[1] || '' : null;
   const target = cmd === 'tui' && _[0] !== 'tui' ? _[0] : sub ? _[2] : _[1];
   const dir = path.resolve(target || process.cwd());
 
@@ -239,6 +320,12 @@ export async function main(argv) {
       return cmdConfig(dir, sub, flags, t);
     case 'doctor':
       return cmdDoctor(dir, flags, t);
+    case 'check':
+      return cmdCheck(dir, flags, t);
+    case 'notify':
+      return cmdNotify(dir, flags, t);
+    case 'hook':
+      return cmdHook(sub, flags, t);
     case 'scan':
       return cmdScan(dir, flags, t);
     case 'todo':

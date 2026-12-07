@@ -9,6 +9,8 @@
 - [変更の前後比較](#変更の前後比較)
 - [自動修正の対象](#自動修正の対象)
 - [AI で直す](#ai-で直す)
+- [セッション開始時の通知](#セッション開始時の通知)
+- [kerf check](#kerf-check)
 - [設定](#設定)
 - [環境変数](#環境変数)
 - [安全とプライバシー](#安全とプライバシー)
@@ -149,6 +151,56 @@ Claude に渡すのは、対象のファイルと、kerf が過去30日の会話
 
 Claude が書けるのは、対象のファイルと、`.claude/rules/`、`.claude/skills/`、`.claude/commands/`、`docs/` の下の新しいファイルだけです。既存のファイルを上書きしようとしたり、中身をほぼ空にしたりする応答は受け付けません。
 
+## セッション開始時の通知
+
+`kerf hook install` は、`~/.claude/settings.json` に次を足します。PATH が違う環境でも動くように、node と kerf は絶対パスで書きます。
+
+```json
+{ "hooks": { "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "\"/path/to/node\" \"/path/to/kerf/bin/kerf.js\" notify", "timeout": 10 }] }] } }
+```
+
+ほかの変更と同じく、先に差分を見せ、元のファイルはバックアップし、履歴タブにも残します。`kerf hook uninstall` は kerf が足したものだけを外し、ほかのフックには触りません。Node のバージョンを切り替えたら、入れ直してください。
+
+`kerf notify` は、知らせることがないときは何も出しません。知らせるのは次の2つです。
+
+- 起動時のコンテキストが、1週間以上前の記録から `notify.min_increase`（既定 1,000）トークン以上増えたとき。手元でファイルを数えるだけなので1秒もかかりません。一度知らせたら、さらに増えるまでは黙ります。
+- 当てた変更のあとに、比べられるだけの実行やセッションがたまったとき（[変更の前後比較](#変更の前後比較)）。会話記録を読むのは時間がかかるので、切り離した `kerf notify --refresh` が6時間に1回まで計算し、結果は次のセッション開始時に出ます。
+
+通知は `systemMessage` として返します。Claude Code はこれをあなたの画面に出すだけで、Claude のコンテキストには入れません。記録は `~/.kerf/notify.json` に残します。
+
+## kerf check
+
+`kerf check` はリポジトリの中のメモリファイルだけを見て、トークンを手元で推定します。会話記録も `claude` コマンドも要らないので、どこでも動きます。
+
+| 検査 | 重さ |
+|---|---|
+| 起動時に読み込まれるファイルが `check.max_tokens`（既定は `thresholds.large_memory`）を超えた | error |
+| それらの合計が `check.max_total`（既定は見ない）を超えた | error |
+| 存在しないパスや、`make` / `npm run` のスクリプトを書いている | error |
+| 同じ行が複数のメモリファイルにある | warning（`--strict` なら error） |
+
+error があれば終了コード 1 で終わります。GitHub Actions の中では注釈の形式でも出すので、Pull Request の該当行に表示されます。
+
+```yaml
+# .github/workflows/kerf.yml
+on: pull_request
+jobs:
+  kerf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npx kerf check
+```
+
+```sh
+# .git/hooks/pre-commit
+npx kerf check || exit 1
+```
+
+上限はリポジトリの `.kerfconfig` に書けば、チーム全員で同じ値を使えます。トークン数は推定なので、少し余裕を持たせてください。
+
 ## 設定
 
 設定は `.kerfconfig` に書きます。`~/.kerfconfig` はすべてのリポジトリに、リポジトリ直下の `.kerfconfig` はそのリポジトリだけに効き、両方あればリポジトリの方が優先です。`kerf config init` でコメント付きのひな形を作れます（`--project` を付けるとリポジトリ用）。`kerf config` で、今どの値が効いているかを確認できます。
@@ -171,6 +223,13 @@ success = 0.8
 tool_errors = 0.1
 report_chars = 8000
 peak_context = 150000
+
+[notify]
+min_increase = 1000
+
+[check]
+max_tokens = 1500
+max_total = 4000
 ```
 
 | キー | 既定値 | |
@@ -188,6 +247,9 @@ peak_context = 150000
 | `thresholds.tool_errors` | 0.1 | エージェント: ツールエラーがこれ以上なら要修正 |
 | `thresholds.report_chars` | 8000 | エージェント: 報告の平均文字数がこれ以上なら調整 |
 | `thresholds.peak_context` | 150000 | エージェント: 最大コンテキストの平均がこれ以上なら調整 |
+| `notify.min_increase` | 1000 | セッション開始時の通知: 起動時トークンがこれだけ増えたら知らせる |
+| `check.max_tokens` | — | `kerf check`: 起動時に読み込まれるファイル1つの上限。既定は `thresholds.large_memory` |
+| `check.max_total` | — | `kerf check`: その合計の上限。既定は見ない |
 
 優先順位は、コマンドの引数、環境変数、リポジトリの `.kerfconfig`、`~/.kerfconfig`、既定値の順です。
 

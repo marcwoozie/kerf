@@ -3,7 +3,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/kerf-logo-dark.svg">
-    <img src="./docs/assets/kerf-logo.svg" alt="kerf logo" width="360">
+    <img src="./docs/assets/kerf-logo.svg" alt="kerf logo" width="400">
   </picture>
 </p>
 
@@ -116,6 +116,20 @@ The Agents tab shows runs, time, tokens and tool errors per subagent, plus rewor
 
 Rework, repeated instructions and the verdict thresholds are guesses from the wording of your messages, so treat them as hints. The detail pane always shows the messages a guess was based on.
 
+### Optional: session-start notice and CI
+
+Both are opt-in; nothing changes unless you turn them on.
+
+```bash
+# A one-line notice at session start, only when there's something to report
+kerf hook install
+
+# Fail CI when CLAUDE.md grows past a limit or points to files that are gone
+kerf check
+```
+
+`kerf hook install` adds `kerf notify` to the SessionStart hooks in `~/.claude/settings.json`. It tells you when startup context has grown since last week, and when a change you made has enough sessions behind it to compare. The notice is shown to you only; it isn't added to Claude's context.
+
 ## How It Works
 
 - kerf finds the same files Claude Code loads, and takes their token counts from `claude -p /context`, which costs nothing and takes a few seconds. CLAUDE.md is split by heading in proportion to an offline estimate.
@@ -138,6 +152,8 @@ Details are in the [reference](./docs/reference.md).
 | `kerf agents` | Subagent performance (`--all` for every repository) |
 | `kerf config` | Show settings in effect; `kerf config init` writes a template |
 | `kerf doctor` | Check that kerf can still read Claude Code's files |
+| `kerf check` | For CI and pre-commit: fail on oversized or stale memory files (`--json`, `--strict`) |
+| `kerf hook install` | Show a notice at session start when something changed (`uninstall` to remove) |
 | `kerf projects` | Repositories you've used Claude Code in |
 
 ## Configuration

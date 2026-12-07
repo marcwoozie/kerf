@@ -33,6 +33,9 @@ kerf reads Claude Code's internal files (transcripts, subagent records, `/contex
 | `src/ai.js` | Drafts judgement fixes with `claude -p` |
 | `src/context.js` | Reads token counts from `claude -p /context` |
 | `src/doctor.js` | `kerf doctor`: checks that Claude Code's files are still readable |
+| `src/effect.js` | Before/after comparison of applied changes |
+| `src/check.js` | `kerf check`: CI checks on the repository's memory files |
+| `src/notify.js` | `kerf notify`: the session-start notice |
 | `src/config.js` | Reads `~/.kerfconfig` and the repository's `.kerfconfig` |
 | `src/actions.js` | Preview → apply → undo for every change |
 | `src/cli.js` | Commands (`kerf scan`, `kerf todo`, …) |

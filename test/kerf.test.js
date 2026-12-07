@@ -19,6 +19,9 @@ import { findHabits, commandName } from '../src/habits.js';
 import { findStale } from '../src/stale.js';
 import { buildRequest, runClaude, toOps, startupDelta } from '../src/ai.js';
 import { changeEffects } from '../src/effect.js';
+import { runCheck } from '../src/check.js';
+import { notifyStart, refreshNotices } from '../src/notify.js';
+import { translator } from '../src/i18n.js';
 import { projectSlug } from '../src/paths.js';
 
 let fx;
@@ -375,6 +378,91 @@ test('effect: compare an agent and the sessions before and after a change', asyn
     assert.deepEqual(changeEffects({ ...entry, restoredAt: iso(1) }, { runs, usage }), [], 'undone changes are not compared');
   } finally {
     await fs.rm(def);
+  }
+});
+
+test('check: size limit, missing paths and scripts, duplicates inside the repository only', async () => {
+  const repo = path.join(fx.home, 'src', 'check-repo');
+  await fs.mkdir(path.join(repo, '.claude', 'rules'), { recursive: true });
+  await fs.mkdir(path.join(repo, 'src'), { recursive: true });
+  await fs.writeFile(path.join(repo, 'src', 'main.js'), '');
+  await fs.writeFile(path.join(repo, 'package.json'), JSON.stringify({ scripts: { build: 'x' } }));
+  const filler = Array.from({ length: 60 }, (_, i) => `- Rule number ${i} keeps the code base tidy and readable for everyone.`).join('\n');
+  await fs.writeFile(path.join(repo, 'CLAUDE.md'), `# Repo\n\nEntry point: \`src/main.js\`. Old notes: \`docs/gone.md\`.\nRun \`npm run build\` and \`npm run deploy\`.\n- Always use the shared logger for errors.\n${filler}\n`);
+  await fs.writeFile(path.join(repo, '.claude', 'rules', 'style.md'), '- Always use the shared logger for errors.\n');
+  const r = await runCheck(repo, { maxTokens: 500 });
+  const kinds = r.problems.map((p) => `${p.level}:${p.kind}:${p.file}:${p.line}`);
+  assert.ok(kinds.includes('error:size:CLAUDE.md:1'), kinds.join(' '));
+  assert.ok(kinds.includes('error:stalePath:CLAUDE.md:3'));
+  assert.ok(kinds.includes('error:staleScript:CLAUDE.md:4'));
+  assert.ok(kinds.includes('warning:duplicate:.claude/rules/style.md:1'));
+  assert.ok(!kinds.some((k) => k.includes('src/main.js') || k.includes('npm run build')), 'existing paths and scripts pass');
+  assert.equal(r.files.length, 2);
+  // 上限を上げれば大きさの問題は消え、合計の上限は別に効く
+  const r2 = await runCheck(repo, { maxTokens: 100000, maxTotal: 10 });
+  assert.ok(!r2.problems.some((p) => p.kind === 'size'));
+  assert.ok(r2.problems.some((p) => p.kind === 'total'));
+});
+
+test('notify: tell once when startup context grows, and once when an effect is ready', async () => {
+  const t = translator('en');
+  const state = path.join(process.env.KERF_HOME, 'notify.json');
+  const now = Date.parse('2026-05-20T10:00:00');
+  await fs.rm(state, { force: true });
+  // 初めての日は比べる相手がないので黙る
+  assert.deepEqual(await notifyStart(fx.project, t, { now, spawnRefresh: false }), []);
+  const saved = JSON.parse(await fs.readFile(state, 'utf8'));
+  const repo = Object.values(saved.repos)[0];
+  const today = Object.keys(repo.daily)[0];
+  // 9日前は今より 2,000 少なかったことにする
+  repo.daily = { '2026-05-11': repo.daily[today] - 2000 };
+  await fs.writeFile(state, JSON.stringify(saved));
+  const lines = await notifyStart(fx.project, t, { now, minIncrease: 1000, spawnRefresh: false });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /grew by 2,000 tokens over 9 days/);
+  assert.deepEqual(await notifyStart(fx.project, t, { now: now + 3600_000, minIncrease: 1000, spawnRefresh: false }), [], 'only once');
+
+  // 前後比較の結果が出た変更は、次の起動で1回だけ知らせる
+  const at = now - 10 * 86400_000;
+  const prev = await fs.readFile(path.join(process.env.KERF_HOME, 'history.jsonl'), 'utf8').catch(() => '');
+  await fs.appendFile(path.join(process.env.KERF_HOME, 'history.jsonl'), JSON.stringify({ id: 'n1', ts: new Date(at).toISOString(), op: 'edit', project: fx.project, files: [{ path: path.join(fx.project, 'CLAUDE.md'), backup: null }], trashed: [] }) + '\n');
+  try {
+    const slug = projectSlug(fx.project);
+    const usage = await (await import('../src/usage.js')).scanUsage();
+    const proj = usage.projects.find((p) => p.slug === slug);
+    // 前後に3セッションずつ。変更前は訂正が多い
+    proj.activity.prompts = [-3, -2, -1, 1, 2, 3].map((d, i) => ({ at: new Date(at + d * 86400_000).toISOString(), session: `s${i}`, text: d < 0 ? "no, that's wrong" : 'ok next' }));
+    proj.activity.compactions = [];
+    const texts = await refreshNotices(fx.project, t, { now, usage, runs: [] });
+    assert.equal(texts.length, 1);
+    assert.match(texts[0], /Corrections\/session 1\.0 → 0\.0/);
+    assert.deepEqual(await refreshNotices(fx.project, t, { now, usage, runs: [] }), [], 'reported only once');
+    const shown = await notifyStart(fx.project, t, { now, spawnRefresh: false });
+    assert.ok(shown.some((l) => /Corrections/.test(l)));
+  } finally {
+    await fs.writeFile(path.join(process.env.KERF_HOME, 'history.jsonl'), prev);
+  }
+});
+
+test('hook: install and remove kerf notify without touching other SessionStart hooks', async () => {
+  const file = path.join(fx.claude, 'settings.json');
+  const before = await fs.readFile(file, 'utf8').catch(() => null);
+  await fs.writeFile(file, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo other' }] }] } }, null, 2));
+  try {
+    const cmd = '"node" "/x/kerf/bin/kerf.js" notify';
+    await apply(await plan(null, { type: 'hook', enabled: true, command: cmd }), { project: null });
+    let json = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.deepEqual(json.hooks.SessionStart.map((g) => g.hooks[0].command), ['echo other', cmd]);
+    assert.equal(json.hooks.SessionStart[1].matcher, 'startup');
+    // 2回入れても1つのまま
+    const again = await plan(null, { type: 'hook', enabled: true, command: cmd });
+    assert.equal(again.changes[0].stats.added + again.changes[0].stats.removed, 0);
+    await apply(await plan(null, { type: 'hook', enabled: false, command: cmd }), { project: null });
+    json = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.deepEqual(json.hooks.SessionStart.map((g) => g.hooks[0].command), ['echo other']);
+  } finally {
+    if (before == null) await fs.rm(file, { force: true });
+    else await fs.writeFile(file, before);
   }
 });
 

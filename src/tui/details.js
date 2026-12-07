@@ -2,7 +2,7 @@
 import { html, Box, Text, theme, catColor, fmt, compact, rate, day, fmtMs, Bar } from './ui.js';
 import { reasonValue } from '../todo.js';
 import { splitSections } from '../analyze.js';
-import { WINDOW } from '../effect.js';
+import { WINDOW, formatMetric } from '../effect.js';
 import { LEVEL_COLOR, KV, Section } from './shared.js';
 
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n).trimEnd()}…` : s);
@@ -138,7 +138,6 @@ export function agentDetail(g, diag, report, defs, t) {
 // ---- 変更の効果（履歴タブ） ----
 
 const VERDICT_COLOR = { better: theme.green, worse: theme.red, same: theme.dim, none: theme.dim };
-const effectValue = (m, v) => (v == null ? '—' : m.pct ? rate(v) : m.key === 'corrections' || m.key === 'compactions' ? v.toFixed(1) : compact(Math.round(v)));
 
 // 一覧に出す一言。判断できるものが1つもなければ「様子見」
 export function effectSummary(effects) {
@@ -169,7 +168,7 @@ export function effectDetail(effects, t) {
             : e.metrics.map(
                 (m) => html`<${Box} key=${m.key}>
                   <${Box} width=${20}><${Text} color=${theme.dim}>${t(`effect.m.${m.key}`)}</${Text}></${Box}>
-                  <${Box} flexGrow=${1}><${Text} wrap="truncate-end">${effectValue(m, m.before)} → ${effectValue(m, m.after)}</${Text}></${Box}>
+                  <${Box} flexGrow=${1}><${Text} wrap="truncate-end">${formatMetric(m, m.before)} → ${formatMetric(m, m.after)}</${Text}></${Box}>
                   <${Text} color=${VERDICT_COLOR[m.verdict]}>${m.verdict === 'none' ? '' : t(`effect.v.${m.verdict}`)}</${Text}>
                 </${Box}>`,
               )}

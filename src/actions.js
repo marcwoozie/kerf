@@ -103,6 +103,27 @@ export async function plan(scan, op, { read = readText } = {}) {
       const indent = /^\{\n(\s+)/.exec(raw)?.[1] || '  ';
       return { op, changes: [await fileChange(p.settingsPath, JSON.stringify(json, null, indent) + '\n')], trash: [] };
     }
+    case 'hook': {
+      // kerf notify を ~/.claude/settings.json の SessionStart フックに足す／外す。
+      // kerf が足したものは command に「kerf」と「notify」を含むので、それで見分ける
+      const file = path.join(claudeHome(), 'settings.json');
+      const raw = (await read(file)) ?? '{}';
+      let json;
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        throw new ActionError('E_BAD_JSON', tildify(file));
+      }
+      const ours = (h) => /kerf/.test(h.command || '') && /\bnotify\b/.test(h.command || '');
+      const groups = (json.hooks?.SessionStart || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !ours(h)) })).filter((g) => g.hooks.length);
+      if (op.enabled) groups.push({ matcher: 'startup', hooks: [{ type: 'command', command: op.command, timeout: 10 }] });
+      const hooks = { ...(json.hooks || {}), SessionStart: groups };
+      if (!groups.length) delete hooks.SessionStart;
+      json.hooks = hooks;
+      if (!Object.keys(hooks).length) delete json.hooks;
+      const indent = /^\{\n(\s+)/.exec(raw)?.[1] || '  ';
+      return { op, changes: [await fileChange(file, JSON.stringify(json, null, indent) + '\n')], trash: [] };
+    }
     case 'trash': {
       const it = writable(findItem(scan, op.id));
       // スキルはディレクトリごと（scripts/ などの付属物を含む）

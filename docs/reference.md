@@ -9,6 +9,8 @@
 - [Before and after](#before-and-after)
 - [What auto-fix can do](#what-auto-fix-can-do)
 - [Fix with AI](#fix-with-ai)
+- [Session-start notice](#session-start-notice)
+- [kerf check](#kerf-check)
 - [Configuration](#configuration)
 - [Environment variables](#environment-variables)
 - [Safety and privacy](#safety-and-privacy)
@@ -149,6 +151,56 @@ Claude gets the target file plus evidence kerf collected from your last 30 days 
 
 Claude can only write the target file and new files under `.claude/rules/`, `.claude/skills/`, `.claude/commands/` and `docs/`. Drafts that try to overwrite other files or empty a file are rejected.
 
+## Session-start notice
+
+`kerf hook install` adds this to `~/.claude/settings.json` (with absolute paths to node and kerf, so it keeps working when your PATH differs):
+
+```json
+{ "hooks": { "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "\"/path/to/node\" \"/path/to/kerf/bin/kerf.js\" notify", "timeout": 10 }] }] } }
+```
+
+Like any other change, you see the diff first, the old file is backed up, and the change shows up in the History tab. `kerf hook uninstall` removes only kerf's entry and leaves your other hooks alone. Reinstall after switching Node versions.
+
+`kerf notify` prints nothing unless there's something to report:
+
+- Startup context grew by `notify.min_increase` (default 1,000) tokens or more since the last record at least a week old. It counts the files offline, in well under a second, and tells you once until it grows again.
+- A change you applied has enough runs or sessions after it to compare (see [Before and after](#before-and-after)). Reading transcripts is slow, so a detached `kerf notify --refresh` does that at most every 6 hours and the result shows up at the next session start.
+
+The notice is returned as `systemMessage`, which Claude Code shows to you without adding it to Claude's context. Records are kept in `~/.kerf/notify.json`.
+
+## kerf check
+
+`kerf check` looks only at the repository's own memory files, counts tokens offline, and needs neither transcripts nor the `claude` command, so it runs anywhere.
+
+| Check | Level |
+|---|---|
+| A file loaded at startup is over `check.max_tokens` (default: `thresholds.large_memory`) | error |
+| All of them together are over `check.max_total` (off by default) | error |
+| A path, or a `make` / `npm run` script, that doesn't exist | error |
+| The same line in more than one memory file | warning (error with `--strict`) |
+
+It exits with 1 on errors. Inside GitHub Actions it also prints annotations, so problems show up on the lines of the pull request.
+
+```yaml
+# .github/workflows/kerf.yml
+on: pull_request
+jobs:
+  kerf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npx kerf check
+```
+
+```sh
+# .git/hooks/pre-commit
+npx kerf check || exit 1
+```
+
+Put the limits in the repository's `.kerfconfig` so everyone uses the same ones. Token counts are estimates, so leave some room.
+
 ## Configuration
 
 Settings live in `.kerfconfig`. `~/.kerfconfig` applies everywhere; a `.kerfconfig` at the root of a repository applies to that repository and wins over the global one. `kerf config init` writes a commented template (`--project` for the repository one), and `kerf config` shows the values in effect.
@@ -171,6 +223,13 @@ success = 0.8
 tool_errors = 0.1
 report_chars = 8000
 peak_context = 150000
+
+[notify]
+min_increase = 1000
+
+[check]
+max_tokens = 1500
+max_total = 4000
 ```
 
 | Key | Default | |
@@ -188,6 +247,9 @@ peak_context = 150000
 | `thresholds.tool_errors` | 0.1 | agents: tool errors at or above this mean fix |
 | `thresholds.report_chars` | 8000 | agents: average report length at or above this means tune |
 | `thresholds.peak_context` | 150000 | agents: average peak context at or above this means tune |
+| `notify.min_increase` | 1000 | session-start notice: growth in startup tokens worth telling you about |
+| `check.max_tokens` | — | `kerf check`: limit per file loaded at startup. Defaults to `thresholds.large_memory` |
+| `check.max_total` | — | `kerf check`: limit for all of them together. Off by default |
 
 Command-line flags win, then environment variables, then the repository's `.kerfconfig`, then `~/.kerfconfig`, then the defaults.
 

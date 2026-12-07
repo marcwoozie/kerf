@@ -3,7 +3,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/kerf-logo-dark.svg">
-    <img src="./assets/kerf-logo.svg" alt="kerf のロゴ" width="360">
+    <img src="./assets/kerf-logo.svg" alt="kerf のロゴ" width="400">
   </picture>
 </p>
 
@@ -116,6 +116,20 @@ API キーは要りませんが、Claude Code のプランの使用量を使い�
 
 手戻り、繰り返している指示、判定のしきい値は、発言の言い回しから推定したものです。目安として見てください。詳細欄には、推定の元になった発言をそのまま出しています。
 
+### 必要なら: セッション開始時の通知と CI
+
+どちらも、使いたい人が自分で入れるものです。入れなければ何も変わりません。
+
+```bash
+# 知らせることがあるときだけ、セッションの始めに1行出す
+kerf hook install
+
+# CLAUDE.md が上限を超えたり、存在しないファイルを指したりしたら CI を落とす
+kerf check
+```
+
+`kerf hook install` は、`~/.claude/settings.json` の SessionStart フックに `kerf notify` を足します。起動時のコンテキストが先週より増えたときと、当てた変更の前後比較が出そろったときに知らせます。通知はあなたの画面に出るだけで、Claude のコンテキストには入りません。
+
 ## 仕組み
 
 - Claude Code が読み込むのと同じファイルを見つけ、トークン数は `claude -p /context` から取ります。費用はかからず、数秒で終わります。CLAUDE.md の見出しごとの内訳は、手元の推定の比率で割り振ります。
@@ -138,6 +152,8 @@ API キーは要りませんが、Claude Code のプランの使用量を使い�
 | `kerf agents` | サブエージェントの性能（`--all` で全リポジトリ） |
 | `kerf config` | 今の設定を表示する。`kerf config init` でひな形を作る |
 | `kerf doctor` | Claude Code のファイルを今も読めているか確かめる |
+| `kerf check` | CI や pre-commit 向けに、大きすぎるメモリファイルや古い参照で失敗させる（`--json`、`--strict`） |
+| `kerf hook install` | 変化があったときだけ、セッション開始時に知らせる（外すときは `uninstall`） |
 | `kerf projects` | Claude Code を使ったリポジトリの一覧 |
 
 ## 設定

@@ -31,6 +31,13 @@ export const DEFAULTS = {
     report_chars: 8000, // エージェント: 報告の平均文字数がこれ以上なら調整
     peak_context: 150000, // エージェント: 最大コンテキストの平均がこれ以上なら調整
   },
+  // kerf notify（SessionStart フック）。起動時トークンが1週間前よりこれだけ増えたら知らせる
+  notify: { min_increase: 1000 },
+  // kerf check（CI 向け）。リポジトリの .kerfconfig に書けば、チームで同じ上限を使える
+  check: {
+    max_tokens: null, // 起動時に読み込まれるファイル1つの上限。未設定なら thresholds.large_memory
+    max_total: null, // 起動時に読み込まれるリポジトリのファイルの合計の上限。未設定なら見ない
+  },
 };
 
 export const userConfigPath = () => path.join(homeDir(), '.kerfconfig');
@@ -122,4 +129,11 @@ export const TEMPLATE = `# kerf の設定。~/.kerfconfig はすべてのリポ�
 # tool_errors = 0.1           # エージェント: ツールエラーの割合がこれ以上なら要修正
 # report_chars = 8000         # エージェント: 報告の平均文字数がこれ以上なら調整
 # peak_context = 150000       # エージェント: 最大コンテキストの平均がこれ以上なら調整
+
+[notify]
+# min_increase = 1000         # kerf notify: 起動時トークンが1週間前よりこれだけ増えたら知らせる
+
+[check]
+# max_tokens = 1500           # kerf check: 起動時に読み込まれるファイル1つの上限（既定: large_memory）
+# max_total = 4000            # kerf check: リポジトリのファイルの合計の上限（既定: 見ない）
 `;

@@ -37,6 +37,15 @@ const median = (xs) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
+// 指標の値を表示用にする（割合は %、1セッションあたりは小数1桁、ほかは 12k のような短い形）
+export function formatMetric(m, v) {
+  if (v == null) return '—';
+  if (m.pct) return `${Math.round(v * 100)}%`;
+  if (m.key === 'corrections' || m.key === 'compactions') return v.toFixed(1);
+  const n = Math.round(v);
+  return n < 1000 ? String(n) : Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n).toLowerCase();
+}
+
 // 値の変化を良し悪しにする。lower: 小さいほど良い指標。差が minAbs 以下か、比が minRel 未満なら「横ばい」
 function judge(before, after, { lower = true, minAbs = 0, minRel = 0.1 } = {}) {
   if (before == null || after == null) return 'none';
