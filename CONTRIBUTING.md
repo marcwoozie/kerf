@@ -36,7 +36,7 @@ kerf reads Claude Code's internal files (transcripts, subagent records, `/contex
 | `src/config.js` | Reads `~/.kerfconfig` and the repository's `.kerfconfig` |
 | `src/actions.js` | Preview → apply → undo for every change |
 | `src/cli.js` | Commands (`kerf scan`, `kerf todo`, …) |
-| `src/tui/` | The terminal UI (`app.js` screens and keys, `ui.js` shared components) |
+| `src/tui/` | The terminal UI: `app.js` (state and keys), `screens.js` (tabs), `details.js` (detail panes), `overlays.js` (auto-fix, diff, help), `chrome.js` (header, tabs, footer), `lists.js` (rows per tab), `ui.js` and `shared.js` (shared components) |
 | `locales/` | Translations |
 
 ## Adding a language
