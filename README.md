@@ -23,23 +23,21 @@
   <img src="./docs/assets/overview.png" alt="kerf showing startup tokens for a repository and a ranked list of suggestions" width="760">
 </p>
 
-**Keep your Claude Code context lean.**
-
-kerf is a terminal UI for the context Claude Code loads at the start of every session: your CLAUDE.md files, rules, auto memory, and the description of every skill, command and subagent you have installed. It shows what each piece costs, ranks what you can cut, and helps you cut it. It also reads your past sessions, so it knows which skills you never use, which instructions you keep repeating, and which subagents keep getting their work redone.
+kerf is a terminal UI for the context Claude Code loads at the start of every session. That includes your CLAUDE.md files, rules and auto memory, plus the description of each installed skill, command and subagent. kerf shows the token count of each item, lists what could be removed with the largest savings first, and lets you make the edits from there. It also reads your past sessions to find skills you never use, instructions you type again and again, and subagents whose results often have to be redone.
 
 - See startup tokens per file, per CLAUDE.md section and per skill, measured by Claude Code's own `/context`
 - Get suggestions ranked by how many tokens they save
 - Fix them one by one, or the safe ones all at once with `kerf --autofix`
-- Let Claude Code draft the hard ones, like trimming CLAUDE.md or rewriting an agent, based on your own session history
+- Have Claude Code draft the changes that need judgement, such as trimming CLAUDE.md or rewriting an agent, using your session history
 - Review every change as a diff before it's written; everything is backed up and can be undone
 
 ## Why kerf
 
-Claude Code sends that startup context with every turn, and it only grows. You add a rule to CLAUDE.md after every mistake. You install a plugin for one skill and get twenty. A procedure you needed once stays in memory forever. Nothing tells you when it gets out of hand.
+Claude Code sends the startup context with every turn, and it tends to grow over time. Rules get added to CLAUDE.md after mistakes, a plugin installed for one skill brings twenty more, and a procedure you needed once stays in memory. Claude Code doesn't warn you when the total gets large.
 
-Most of it is served from the prompt cache, so the bill is not the main problem. The real cost is the context itself: it fills the window sooner, so conversations get compacted earlier, and it buries the instructions that actually matter among the ones that don't.
+Most of it is read from the prompt cache, so cost is usually not the issue. What it does cost is window space: a larger startup context means conversations are compacted sooner, and the instructions you care about sit among many that rarely apply.
 
-Trimming it by hand is guesswork. Which CLAUDE.md section does Claude actually need? Which skills haven't you used in a month? Which instruction do you type again in every session? kerf answers those questions from your own transcripts, so you can cut with evidence instead of instinct.
+Trimming by hand is hard because there's no easy way to tell which CLAUDE.md sections Claude needs, which skills you haven't used in a month, or which instructions you retype every session. kerf works these out from your own transcripts.
 
 ## Try It in 5 Minutes
 
@@ -100,7 +98,7 @@ Pick from fixes that need no judgement call: removing duplicate lines, disabling
 
 ### Fix with AI
 
-Trimming CLAUDE.md or rewriting an agent definition needs judgement, so kerf has Claude Code (`claude -p`) draft those. Ask a model to "make this CLAUDE.md shorter" on its own and you get a bland summary. kerf sends evidence from your last 30 days of sessions along with the file: the directories you edit most, instructions you repeat, messages where you corrected Claude, and how often the context filled up.
+Trimming CLAUDE.md or rewriting an agent definition needs judgement, so kerf has Claude Code (`claude -p`) draft those. Asked only to "make this CLAUDE.md shorter", a model tends to return a generic summary, so kerf also sends evidence from your last 30 days of sessions: the directories you edit most, instructions you repeat, messages where you corrected Claude, and how often the context filled up.
 
 With that, Claude keeps what you need every session in CLAUDE.md, moves guidance for one part of the codebase into rules with `paths:` (loaded only when those files are touched), and moves status notes and history into `docs/`. Each change comes with its reason above the diff.
 
@@ -118,7 +116,7 @@ Rework, repeated instructions and the verdict thresholds are guesses from the wo
 
 ### Optional: session-start notice and CI
 
-Both are opt-in; nothing changes unless you turn them on.
+Both are off until you set them up.
 
 ```bash
 # A one-line notice at session start, only when there's something to report

@@ -90,7 +90,13 @@ the complete new content of the file
 </file>
 (one <file> block per file you change or create)
 
-Write file contents in the same language as the original file. Keep the original Markdown style. Do not wrap the output in code fences.`;
+Write file contents in the same language as the original file. Keep the original Markdown style. Do not wrap the output in code fences.
+
+Write like the person who maintains this repository, not like an assistant. This applies to the summary and to every file:
+- Match the tone, wording and level of detail of the original file. Short, direct sentences; state the rule, then the reason only if it is not obvious.
+- No preamble, closing remarks or restating what a section is about. No "not X but Y" or "X, Y and Z" phrasing used for rhythm.
+- No filler or inflated words, e.g. "crucial", "comprehensive", "robust", "seamless", "leverage", "streamline", "ensure that", "it is important to"; in Japanese 「〜することができます」「〜と言えるでしょう」「重要です」「適切に」「包括的」「シームレス」「活用する」「〜を実現する」.
+- Do not add bold, emoji or headings for decoration that the original does not use.`;
 
 function listDir(dir, depth = 2) {
   const out = [];

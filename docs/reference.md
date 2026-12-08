@@ -114,7 +114,7 @@ The History tab compares each change with what happened afterwards. kerf splits 
 | A subagent definition | That agent's runs: rework, completion, report length and tokens per run |
 | CLAUDE.md, rules or memory | Sessions in that repository: corrections and auto-compactions per session |
 
-Nothing is judged until there are 3 runs or 3 sessions after the change; until then the row says "waiting". A rate counts as changed when it moves by more than 5 points; other numbers when they move by 10% or more (and, per session, by more than 0.1). Whatever else you worked on in that time moves the numbers too, so treat the result as a hint, not proof. Undone changes and trashed agents aren't compared.
+Nothing is judged until there are 3 runs or 3 sessions after the change; until then the row says "waiting". A rate counts as changed when it moves by more than 5 points; other numbers when they move by 10% or more (and, per session, by more than 0.1). Other work done in the same period also affects the numbers, so read the result as a rough indication. Undone changes and trashed agents aren't compared.
 
 ## What auto-fix can do
 
@@ -128,7 +128,7 @@ Nothing is judged until there are 3 runs or 3 sessions after the change; until t
 | add to CLAUDE.md | Add a repeated instruction | no |
 | AI | The Fix with AI targets below. Takes time and plan usage | no |
 
-A skill you keep asking for but that never gets called isn't hidden, even if unused: its description needs fixing instead.
+A skill you keep asking for that never gets called is not hidden even when unused. Its description is what needs fixing.
 
 ## Fix with AI
 
@@ -163,14 +163,14 @@ Like any other change, you see the diff first, the old file is backed up, and th
 
 `kerf notify` prints nothing unless there's something to report:
 
-- Startup context grew by `notify.min_increase` (default 1,000) tokens or more since the last record at least a week old. It counts the files offline, in well under a second, and tells you once until it grows again.
+- Startup context grew by `notify.min_increase` (default 1,000) tokens or more since the last record at least a week old. The files are counted offline, which takes well under a second, and the notice is shown once until the context grows again.
 - A change you applied has enough runs or sessions after it to compare (see [Before and after](#before-and-after)). Reading transcripts is slow, so a detached `kerf notify --refresh` does that at most every 6 hours and the result shows up at the next session start.
 
 The notice is returned as `systemMessage`, which Claude Code shows to you without adding it to Claude's context. Records are kept in `~/.kerf/notify.json`.
 
 ## kerf check
 
-`kerf check` looks only at the repository's own memory files, counts tokens offline, and needs neither transcripts nor the `claude` command, so it runs anywhere.
+`kerf check` looks only at the repository's own memory files, counts tokens offline, and needs neither transcripts nor the `claude` command, so it also runs in CI.
 
 | Check | Level |
 |---|---|
