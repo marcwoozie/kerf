@@ -113,6 +113,17 @@ function sessionEffect(activity, at, end) {
   return { kind: 'memory', name: null, before: before.n, after: after.n, unit: 'sessions', metrics };
 }
 
+// 一覧に出す一言。判断できるものが1つもなければ「様子見」
+export function effectSummary(effects) {
+  if (!effects?.length) return null;
+  const ready = effects.filter((e) => e.ready);
+  if (!ready.length) return 'pending';
+  const vs = ready.flatMap((e) => e.metrics.map((m) => m.verdict));
+  const better = vs.filter((v) => v === 'better').length;
+  const worse = vs.filter((v) => v === 'worse').length;
+  return better > worse ? 'better' : worse > better ? 'worse' : 'same';
+}
+
 // 履歴の1件について、比べられるものを並べる。元に戻した変更や、比べる対象のない変更は空
 export function changeEffects(entry, { runs = [], usage = null, now = Date.now() } = {}) {
   if (!entry || entry.restoredAt || entry.op === 'restore') return [];

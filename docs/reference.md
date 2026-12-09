@@ -202,6 +202,24 @@ npx kerf check || exit 1
 
 Put the limits in the repository's `.kerfconfig` so everyone uses the same ones. Token counts are estimates, so leave some room.
 
+## kerf report
+
+`kerf report` writes what the TUI shows across several tabs to one page you can keep or share:
+
+- Startup tokens by category, the heaviest items, and CLAUDE.md files split by heading
+- Tokens per day over the period, with dots on days that had context compactions and a numbered line on days you changed something with kerf
+- Subagent tuning: runs, completion, rework, tool errors, time, tokens and report length per agent, with the verdict, the reasons and what to change
+- Changes made in this repository, each with its before/after comparison (see [Before and after](#before-and-after))
+
+```sh
+kerf report                          # HTML in ~/.kerf/reports/<repo>-<date>.html, opened in the browser
+kerf report --out report.html --no-open
+kerf report --format markdown        # Markdown to stdout
+kerf report --format markdown --out kerf.md
+```
+
+The HTML is a single file with no external requests; charts are inline SVG and follow the system's light or dark mode. `--days N` and `--estimate` work as with `kerf scan`. The report contains file paths, agent names and CLAUDE.md headings, but no other file contents and none of your messages.
+
 ## Configuration
 
 Settings live in `.kerfconfig`. `~/.kerfconfig` applies everywhere; a `.kerfconfig` at the root of a repository applies to that repository and wins over the global one. `kerf config init` writes a commented template (`--project` for the repository one), and `kerf config` shows the values in effect.

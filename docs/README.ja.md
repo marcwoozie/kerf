@@ -148,6 +148,7 @@ kerf check
 | `kerf dupes` | メモリファイルをまたいだ重複行 |
 | `kerf unused` | 最近使っていないスキル |
 | `kerf agents` | サブエージェントの性能（`--all` で全リポジトリ） |
+| `kerf report` | 起動時トークン、使用量の推移、サブエージェントの判定、変更の効果を HTML にまとめて開く（`--format markdown`、`--out FILE`） |
 | `kerf config` | 今の設定を表示する。`kerf config init` でひな形を作る |
 | `kerf doctor` | Claude Code のファイルを今も読めているか確かめる |
 | `kerf check` | CI や pre-commit 向けに、大きすぎるメモリファイルや古い参照で失敗させる（`--json`、`--strict`） |

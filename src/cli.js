@@ -13,7 +13,9 @@ import { runCheck } from './check.js';
 import { notifyStart, refreshNotices } from './notify.js';
 import { plan, apply } from './actions.js';
 import { loadConfig, flatten, userConfigPath, projectConfigPath, TEMPLATE } from './config.js';
-import { tildify } from './paths.js';
+import { tildify, kerfHome } from './paths.js';
+import { collectReport, renderReport, FORMATS } from './report.js';
+import { localDay } from './usage.js';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
 
@@ -26,7 +28,7 @@ export function parseArgs(argv) {
     else if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) args.flags[k] = v;
-      else if (['lang', 'days'].includes(k)) args.flags[k] = argv[++i];
+      else if (['lang', 'days', 'format', 'out'].includes(k)) args.flags[k] = argv[++i];
       else args.flags[k] = true;
     } else args._.push(a);
   }
@@ -224,6 +226,36 @@ async function cmdCheck(dir, flags, t) {
   if (failing.length) process.exitCode = 1;
 }
 
+// 状況をまとめたレポート。HTML は ~/.kerf/reports に書き出してブラウザで開く。
+// Markdown は --out が無ければ標準出力に出す（パイプやコピー向け）
+async function cmdReport(dir, flags, t) {
+  const format = flags.format === 'md' ? 'markdown' : flags.format || 'html';
+  if (!FORMATS.includes(format)) {
+    console.error(t('report.badFormat', { format }));
+    process.exitCode = 1;
+    return;
+  }
+  const r = await collectReport(dir, { days: Number(flags.days) || 30, thresholds: flags.config.thresholds, measure: flags.measure, onProgress: progress(t) });
+  const text = renderReport(r, t, format);
+  const out = typeof flags.out === 'string' ? flags.out : format === 'html' ? path.join(kerfHome(), 'reports', `${path.basename(dir)}-${localDay(Date.now())}.html`) : '-';
+  if (out === '-') return void process.stdout.write(text);
+  const file = path.resolve(out);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  console.log(t('report.written', { file: tildify(file) }));
+  if (format === 'html' && !flags['no-open'] && process.stdout.isTTY) openFile(file);
+}
+
+// 既定のアプリで開く。開けなくてもパスは表示済みなので、失敗は無視する
+function openFile(file) {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [file]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', file]] : ['xdg-open', [file]];
+  import('node:child_process').then(({ spawn }) => {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+  });
+}
+
 // SessionStart フックから呼ばれる通知。Claude Code は stdin に cwd などの JSON を渡す。
 // セッションの開始を邪魔しないように、何があっても失敗せずに終わる
 async function cmdNotify(dir, flags, t) {
@@ -307,7 +339,7 @@ export async function main(argv) {
   const { _, flags } = parseArgs(argv);
 
   // 引数なし、またはディレクトリだけ渡されたら TUI を開く
-  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'config', 'doctor', 'check', 'notify', 'hook', 'tui'];
+  const known = ['scan', 'todo', 'dupes', 'unused', 'agents', 'projects', 'config', 'doctor', 'check', 'notify', 'hook', 'report', 'tui'];
   const cmd = known.includes(_[0]) ? _[0] : _.length <= 1 ? 'tui' : _[0];
   const sub = cmd === 'config' && _[1] === 'init' ? 'init' : cmd === 'hook' ? _[1] || '' : null;
   const target = cmd === 'tui' && _[0] !== 'tui' ? _[0] : sub ? _[2] : _[1];
@@ -345,6 +377,8 @@ export async function main(argv) {
       return cmdProjects(flags, t);
     case 'agents':
       return cmdAgents(dir, flags, t);
+    case 'report':
+      return cmdReport(dir, flags, t);
     case 'tui': {
       if (!process.stdout.isTTY || !process.stdin.isTTY) {
         console.error(t('cli.needsTty'));

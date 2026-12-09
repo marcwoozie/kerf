@@ -6,7 +6,8 @@ import { aiCapable } from '../ai.js';
 import { CATEGORIES } from '../analyze.js';
 import { tildify } from '../paths.js';
 import { SKILL_FILTERS, LEVEL_COLOR, actionLabel, KV, Section } from './shared.js';
-import { memoryDetail, Sections, skillDetail, agentDetail, effectSummary, effectDetail, EFFECT_COLOR } from './details.js';
+import { memoryDetail, Sections, skillDetail, agentDetail, effectDetail, EFFECT_COLOR } from './details.js';
+import { effectSummary } from '../effect.js';
 
 const WINDOW = 200_000;
 

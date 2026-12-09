@@ -148,6 +148,7 @@ Details are in the [reference](./docs/reference.md).
 | `kerf dupes` | Duplicate lines across memory files |
 | `kerf unused` | Skills not used recently |
 | `kerf agents` | Subagent performance (`--all` for every repository) |
+| `kerf report` | Write startup tokens, usage, subagent verdicts and the effect of past changes to an HTML page and open it (`--format markdown`, `--out FILE`) |
 | `kerf config` | Show settings in effect; `kerf config init` writes a template |
 | `kerf doctor` | Check that kerf can still read Claude Code's files |
 | `kerf check` | For CI and pre-commit: fail on oversized or stale memory files (`--json`, `--strict`) |

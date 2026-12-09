@@ -202,6 +202,24 @@ npx kerf check || exit 1
 
 上限はリポジトリの `.kerfconfig` に書けば、チーム全員で同じ値を使えます。トークン数は推定なので、少し余裕を持たせてください。
 
+## kerf report
+
+`kerf report` は、TUI ではいくつかのタブに分かれている内容を1つのページにまとめて書き出します。
+
+- 起動時トークンの種類ごとの内訳、重い項目、CLAUDE.md の見出しごとの量
+- 期間中の1日ごとのトークン。自動要約のあった日に点、kerf で変更した日に番号付きの線が付きます
+- サブエージェントのチューニング: エージェントごとの回数、完了率、手戻り、ツールエラー、時間、トークン、報告の長さと、判定・理由・直し方
+- このリポジトリで行った変更と、それぞれの前後比較（[変更の前後比較](#変更の前後比較)を参照）
+
+```sh
+kerf report                          # ~/.kerf/reports/<リポジトリ名>-<日付>.html に書き出してブラウザで開く
+kerf report --out report.html --no-open
+kerf report --format markdown        # Markdown を標準出力に出す
+kerf report --format markdown --out kerf.md
+```
+
+HTML は外部への読み込みがない1ファイルで、グラフはインライン SVG です。ライト／ダークはシステムの設定に合わせます。`--days N` と `--estimate` は `kerf scan` と同じです。ファイルのパス、エージェント名、CLAUDE.md の見出しは入りますが、それ以外のファイルの中身や発言は入りません。
+
 ## 設定
 
 設定は `.kerfconfig` に書きます。`~/.kerfconfig` はすべてのリポジトリに、リポジトリ直下の `.kerfconfig` はそのリポジトリだけに効き、両方あればリポジトリの方が優先です。`kerf config init` でコメント付きのひな形を作れます（`--project` を付けるとリポジトリ用）。`kerf config` で、今どの値が効いているかを確認できます。

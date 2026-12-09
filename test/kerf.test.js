@@ -23,6 +23,7 @@ import { runCheck } from '../src/check.js';
 import { notifyStart, refreshNotices } from '../src/notify.js';
 import { translator } from '../src/i18n.js';
 import { projectSlug } from '../src/paths.js';
+import { collectReport, renderReport } from '../src/report.js';
 
 let fx;
 before(async () => {
@@ -562,4 +563,36 @@ test('a skill written recently is not reported as unused', async () => {
   } finally {
     await fs.rm(dir, { recursive: true });
   }
+});
+
+test('report: startup breakdown, agent verdicts and changes in HTML and Markdown', async () => {
+  const now = Date.now();
+  const iso = (d) => new Date(now + d * 86400_000).toISOString();
+  const slug = projectSlug(fx.project);
+  // 手戻りが多いエージェント。名前に < を入れて、HTML で escape されるか確かめる
+  const run = (d) => ({ slug, agentType: 'fixer<x>', start: iso(d), status: 'completed', corrected: true, retried: false, reportChars: 500, totalTokens: 1000, toolCalls: 5, toolErrors: 0, tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, tools: {} });
+  const runs = [run(-3), run(-2), run(-1)];
+  const history = [
+    { id: 'h2', ts: iso(-1), op: 'removeDuplicates', project: fx.project, files: [{ path: path.join(fx.project, 'CLAUDE.md'), backup: null }], trashed: [] },
+    { id: 'h1', ts: iso(-2), op: 'edit', project: path.join(fx.home, 'elsewhere'), files: [], trashed: [] },
+  ];
+  const r = await collectReport(fx.project, { measure: 'estimate', runs, history, now });
+  assert.equal(r.daily.length, 30, 'fills every day of the period');
+  assert.deepEqual(r.changes.map((c) => c.h.id), ['h2'], 'only changes to this repository');
+  assert.equal(r.agents.find((d) => d.agentType === 'fixer<x>').level, 'fix');
+  assert.ok(r.categories.some((c) => c.key === 'memory'));
+
+  const t = translator('en');
+  const html = renderReport(r, t, 'html');
+  assert.match(html, /^<!doctype html>/);
+  for (const id of ['startup', 'usage', 'agents', 'history']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.ok(html.includes('fixer&lt;x&gt;') && !html.includes('fixer<x>'), 'escapes names');
+  assert.ok(html.includes(t('reason.rework')));
+  assert.ok(html.includes('#1'), 'numbers the change');
+
+  const md = renderReport(r, t, 'markdown');
+  assert.match(md, /^# kerf Report: /);
+  assert.ok(md.includes(`## ${t('report.agents.title')}`));
+  assert.ok(md.includes(`| fixer<x> | ${t('verdict.fix')} |`));
+  assert.ok(md.includes(`### #1 `));
 });

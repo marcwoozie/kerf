@@ -139,16 +139,6 @@ export function agentDetail(g, diag, report, defs, t) {
 
 const VERDICT_COLOR = { better: theme.green, worse: theme.red, same: theme.dim, none: theme.dim };
 
-// 一覧に出す一言。判断できるものが1つもなければ「様子見」
-export function effectSummary(effects) {
-  if (!effects?.length) return null;
-  const ready = effects.filter((e) => e.ready);
-  if (!ready.length) return 'pending';
-  const vs = ready.flatMap((e) => e.metrics.map((m) => m.verdict));
-  const better = vs.filter((v) => v === 'better').length;
-  const worse = vs.filter((v) => v === 'worse').length;
-  return better > worse ? 'better' : worse > better ? 'worse' : 'same';
-}
 export const EFFECT_COLOR = { ...VERDICT_COLOR, pending: theme.dim };
 
 export function effectDetail(effects, t) {
